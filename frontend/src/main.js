@@ -7,6 +7,7 @@ import {
   ShowVersion,
   GetVersionMedia,
   PreviewVersion,
+  AnalyzeImageDiff,
   RestoreVersion,
   DiffVersions,
   GetDashboard,
@@ -24,7 +25,7 @@ import {
   isImagePath,
   formatBytes,
   mediaURL,
-  analyzeImageDiff,
+  loadHTMLImage,
   buildImageSummary,
   renderOverlays,
   withBounds,
@@ -102,6 +103,7 @@ let diffSensitivity = 35;
 let activeRegionId = null;
 let onionAmount = 50;
 let swipePos = 50;
+let imageZoom = 1;
 
 /* ———————————————————— Helpers ———————————————————— */
 
@@ -611,7 +613,40 @@ async function loadContent() {
       contentViewEl.classList.add("hidden");
       const box = $("content-image");
       box.classList.remove("hidden");
-      box.innerHTML = `<img alt="v${selectedVersion}" src="${mediaURL(media)}" />`;
+      const preview = await PreviewVersion(selectedPath, selectedVersion).catch(() => null);
+      const dims = preview?.textSample || "";
+      const fmt = preview?.format || media.mime || "image";
+      box.innerHTML = `
+        <div class="content-image-toolbar">
+          <span>${escapeHtml(fmt)}${dims ? ` · ${escapeHtml(dims)}` : ""} · ${formatBytes(media.size || 0)} · v${selectedVersion}</span>
+          <span class="content-image-zoom">
+            <button type="button" class="btn btn-secondary" id="img-zoom-out" title="Zoom out">−</button>
+            <span id="img-zoom-label">${Math.round(imageZoom * 100)}%</span>
+            <button type="button" class="btn btn-secondary" id="img-zoom-in" title="Zoom in">+</button>
+            <button type="button" class="btn btn-secondary" id="img-zoom-reset" title="Reset zoom">Fit</button>
+          </span>
+        </div>
+        <div class="content-image-stage" id="content-image-stage">
+          <img id="content-image-img" alt="v${selectedVersion}" src="${mediaURL(media)}" style="transform:scale(${imageZoom});transform-origin:center center" />
+        </div>`;
+      const applyZoom = () => {
+        const img = $("content-image-img");
+        const label = $("img-zoom-label");
+        if (img) img.style.transform = `scale(${imageZoom})`;
+        if (label) label.textContent = `${Math.round(imageZoom * 100)}%`;
+      };
+      $("img-zoom-in")?.addEventListener("click", () => {
+        imageZoom = Math.min(4, Math.round((imageZoom + 0.25) * 100) / 100);
+        applyZoom();
+      });
+      $("img-zoom-out")?.addEventListener("click", () => {
+        imageZoom = Math.max(0.25, Math.round((imageZoom - 0.25) * 100) / 100);
+        applyZoom();
+      });
+      $("img-zoom-reset")?.addEventListener("click", () => {
+        imageZoom = 1;
+        applyZoom();
+      });
       return;
     }
     $("content-image").classList.add("hidden");
@@ -712,12 +747,37 @@ async function renderImageDiff() {
   $("image-changes").classList.add("hidden");
 
   try {
-    const [fromMedia, toMedia] = await Promise.all([
+    const [fromMedia, toMedia, analysis] = await Promise.all([
       GetVersionMedia(selectedPath, d.fromVer),
       GetVersionMedia(selectedPath, d.toVer),
+      AnalyzeImageDiff(selectedPath, d.fromVer, d.toVer, diffSensitivity),
     ]);
     imageMedia = { from: fromMedia, to: toMedia };
-    imageAnalysis = await analyzeImageDiff(mediaURL(fromMedia), mediaURL(toMedia), diffSensitivity);
+    // Attach decoded bitmaps for difference-mode painting in the browser.
+    const [imgA, imgB] = await Promise.all([
+      loadHTMLImage(mediaURL(fromMedia)),
+      loadHTMLImage(mediaURL(toMedia)),
+    ]);
+    imageAnalysis = {
+      ...analysis,
+      regions: analysis.regions || [],
+      percentChanged: analysis.percentChanged || 0,
+      width: analysis.width || analysis.widthA || imgA.naturalWidth,
+      height: analysis.height || analysis.heightA || imgA.naturalHeight,
+      imgA,
+      imgB,
+    };
+    if (imageAnalysis.dimensionMismatch) {
+      imageDiffMode = "side";
+      document.querySelectorAll("#image-mode-seg .seg-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.imgMode === "side");
+        b.disabled = b.dataset.imgMode !== "side";
+      });
+    } else {
+      document.querySelectorAll("#image-mode-seg .seg-btn").forEach((b) => {
+        b.disabled = false;
+      });
+    }
     paintImageDiffView();
   } catch (err) {
     diffViewEl.innerHTML = `<div class="diff-empty">${escapeHtml(String(err))}</div>`;
@@ -729,21 +789,38 @@ function paintImageDiffView() {
   const d = currentDiff;
   const fromV = versionByNum(d.fromVer);
   const toV = versionByNum(d.toVer);
-  const regions = withBounds(imageAnalysis.regions, imageAnalysis.width, imageAnalysis.height);
-  const pct = imageAnalysis.percentChanged.toFixed(1);
-  diffStatEl.textContent = `${regions.length} changed region${regions.length === 1 ? "" : "s"} · ${pct}% of pixels`;
+  const mismatch = !!imageAnalysis.dimensionMismatch;
+  const regions = mismatch
+    ? []
+    : withBounds(imageAnalysis.regions || [], imageAnalysis.width, imageAnalysis.height);
+  if (mismatch) {
+    diffStatEl.textContent = "different dimensions";
+  } else {
+    const pct = (imageAnalysis.percentChanged || 0).toFixed(1);
+    diffStatEl.textContent = `${regions.length} changed region${regions.length === 1 ? "" : "s"} · ${pct}% of pixels`;
+  }
   summaryTextEl.innerHTML = buildImageSummary(imageAnalysis, d.fromVer, d.toVer);
   changeAnchors = regions.map((r) => r.id);
   changeCursor = activeRegionId ? Math.max(0, regions.findIndex((r) => r.id === activeRegionId)) : -1;
   updateChangeNav();
 
-  const fromMeta = `v${d.fromVer} · ${fromV ? relTime(fromV.createdAt) : ""} · ${formatBytes(imageMedia.from.size)} · ${imageAnalysis.width}×${imageAnalysis.height}`;
-  const toMeta = `v${d.toVer} · ${toV ? relTime(toV.createdAt) : ""} · ${formatBytes(imageMedia.to.size)} · ${imageAnalysis.width}×${imageAnalysis.height}`;
+  const fromW = imageAnalysis.widthA || imageAnalysis.width;
+  const fromH = imageAnalysis.heightA || imageAnalysis.height;
+  const toW = imageAnalysis.widthB || imageAnalysis.width;
+  const toH = imageAnalysis.heightB || imageAnalysis.height;
+  const fromMeta = `v${d.fromVer} · ${fromV ? relTime(fromV.createdAt) : ""} · ${formatBytes(imageMedia.from.size)} · ${fromW}×${fromH}`;
+  const toMeta = `v${d.toVer} · ${toV ? relTime(toV.createdAt) : ""} · ${formatBytes(imageMedia.to.size)} · ${toW}×${toH}`;
   const urlA = mediaURL(imageMedia.from);
   const urlB = mediaURL(imageMedia.to);
+  const mode = mismatch ? "side" : imageDiffMode;
 
-  if (imageDiffMode === "side") {
+  const mismatchBanner = mismatch
+    ? `<div class="img-mismatch">Dimensions differ (${fromW}×${fromH} vs ${toW}×${toH}). Showing 2-up only — pixel diff modes need matching sizes.</div>`
+    : "";
+
+  if (mode === "side") {
     diffViewEl.innerHTML = `
+      ${mismatchBanner}
       <div class="img-two-up">
         <div class="img-pane">
           <div class="img-pane-head"><span>${escapeHtml(fromMeta)}</span></div>
@@ -760,7 +837,7 @@ function paintImageDiffView() {
           </div></div>
         </div>
       </div>`;
-  } else if (imageDiffMode === "swipe") {
+  } else if (mode === "swipe") {
     diffViewEl.innerHTML = `
       <div class="img-single">
         <div class="img-swipe" id="img-swipe">
@@ -787,7 +864,7 @@ function paintImageDiffView() {
     $("img-swipe-before").addEventListener("load", syncSwipe);
     syncSwipe();
     wireSwipe(root, syncSwipe);
-  } else if (imageDiffMode === "onion") {
+  } else if (mode === "onion") {
     const opacity = onionAmount / 100;
     diffViewEl.innerHTML = `
       <div class="img-single">

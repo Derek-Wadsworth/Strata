@@ -2,13 +2,15 @@ package filetype
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 
+	"github.com/Derek-Wadsworth/Strata/internal/imagediff"
 	"github.com/Derek-Wadsworth/Strata/internal/media"
 )
 
-// Image recognizes common image formats. Pixel diffs are handled in the GUI (M15);
-// this plug-in marks the kind and supplies preview metadata.
+// Image recognizes common image formats and supplies decode metadata.
+// Full pixel analysis lives in internal/imagediff (used by the tracker API).
 type Image struct{}
 
 func (Image) Name() string { return "image" }
@@ -30,6 +32,10 @@ func (Image) Diff(path string, a, b io.Reader) (Result, error) {
 	if format == "application/octet-stream" {
 		format = media.MIME(path, newData)
 	}
+	// Prefer decoded format when available.
+	if da, err := imagediff.Decode(oldData); err == nil && da.Format != "" {
+		format = da.Format
+	}
 	return Result{
 		Kind:    KindImage,
 		Plugin:  "image",
@@ -45,10 +51,19 @@ func (Image) Preview(path string, r io.Reader) (Preview, error) {
 	if err != nil {
 		return Preview{}, err
 	}
+	format := media.MIME(path, data)
+	sample := ""
+	if d, err := imagediff.Decode(data); err == nil {
+		if d.Format != "" {
+			format = d.Format
+		}
+		sample = fmt.Sprintf("%dx%d", d.Width, d.Height)
+	}
 	return Preview{
-		Kind:   KindImage,
-		Plugin: "image",
-		Format: media.MIME(path, data),
-		Size:   int64(len(data)),
+		Kind:       KindImage,
+		Plugin:     "image",
+		Format:     format,
+		Size:       int64(len(data)),
+		TextSample: sample, // dimensions as "WxH" for Content metadata
 	}, nil
 }

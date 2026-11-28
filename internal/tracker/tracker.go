@@ -13,6 +13,7 @@ import (
 	"github.com/Derek-Wadsworth/Strata/internal/db"
 	"github.com/Derek-Wadsworth/Strata/internal/diff"
 	"github.com/Derek-Wadsworth/Strata/internal/filetype"
+	"github.com/Derek-Wadsworth/Strata/internal/imagediff"
 	"github.com/Derek-Wadsworth/Strata/internal/stats"
 	"github.com/Derek-Wadsworth/Strata/internal/store"
 	"github.com/Derek-Wadsworth/Strata/internal/watcher"
@@ -38,6 +39,7 @@ type Tracker struct {
 	debounce     time.Duration
 	maxFileBytes int64
 	log          *slog.Logger
+	imgCache     *imagediff.Cache
 
 	mu   sync.Mutex
 	subs map[chan Event]struct{}
@@ -57,6 +59,7 @@ func New(database *db.DB, snapshots *store.Store, opts Options) *Tracker {
 		debounce:     opts.Debounce,
 		maxFileBytes: opts.MaxFileBytes,
 		log:          opts.Log,
+		imgCache:     imagediff.NewCache(64),
 		subs:         make(map[chan Event]struct{}),
 	}
 }
@@ -515,6 +518,40 @@ func (t *Tracker) Diff(path string, fromVer, toVer int) (DiffResult, error) {
 		SizeB:   ft.SizeB,
 		Diff:    ft.TextDiff(),
 	}, nil
+}
+
+// AnalyzeImageDiff compares two image versions with sensitivity 0–100.
+// Results are cached by content hash and sensitivity.
+func (t *Tracker) AnalyzeImageDiff(path string, fromVer, toVer, sensitivity int) (imagediff.Analysis, error) {
+	f, err := t.fileByPath(path)
+	if err != nil {
+		return imagediff.Analysis{}, err
+	}
+	oldVer, err := t.db.VersionByNumber(f.ID, fromVer)
+	if err != nil {
+		return imagediff.Analysis{}, err
+	}
+	newVer, err := t.db.VersionByNumber(f.ID, toVer)
+	if err != nil {
+		return imagediff.Analysis{}, err
+	}
+	if cached, ok := t.imgCache.Get(oldVer.Hash, newVer.Hash, sensitivity); ok {
+		return cached, nil
+	}
+	oldData, err := t.store.Load(oldVer.Hash)
+	if err != nil {
+		return imagediff.Analysis{}, fmt.Errorf("load version %d: %w", fromVer, err)
+	}
+	newData, err := t.store.Load(newVer.Hash)
+	if err != nil {
+		return imagediff.Analysis{}, fmt.Errorf("load version %d: %w", toVer, err)
+	}
+	analysis, err := imagediff.Analyze(oldData, newData, sensitivity)
+	if err != nil {
+		return imagediff.Analysis{}, err
+	}
+	t.imgCache.Put(oldVer.Hash, newVer.Hash, sensitivity, analysis)
+	return analysis, nil
 }
 
 // Preview returns file-type metadata for a 1-based version.

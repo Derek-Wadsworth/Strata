@@ -12,6 +12,7 @@ import (
 	"github.com/Derek-Wadsworth/Strata/internal/daemon"
 	"github.com/Derek-Wadsworth/Strata/internal/db"
 	"github.com/Derek-Wadsworth/Strata/internal/graph"
+	"github.com/Derek-Wadsworth/Strata/internal/imagediff"
 	"github.com/Derek-Wadsworth/Strata/internal/stats"
 	"github.com/Derek-Wadsworth/Strata/internal/store"
 	"github.com/Derek-Wadsworth/Strata/internal/tracker"
@@ -127,6 +128,11 @@ func (c *Client) Diff(path string, fromVer, toVer int) (tracker.DiffResult, erro
 // Preview returns file-type metadata for a version.
 func (c *Client) Preview(path string, versionNum int) (tracker.PreviewResult, error) {
 	return c.tracker.Preview(path, versionNum)
+}
+
+// AnalyzeImageDiff compares two image versions (sensitivity 0–100).
+func (c *Client) AnalyzeImageDiff(path string, fromVer, toVer, sensitivity int) (imagediff.Analysis, error) {
+	return c.tracker.AnalyzeImageDiff(path, fromVer, toVer, sensitivity)
 }
 
 // Dashboard returns aggregate stats for the GUI.

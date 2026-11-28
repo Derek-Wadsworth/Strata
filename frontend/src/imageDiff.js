@@ -211,17 +211,21 @@ function overlapRatio(a, b) {
 
 export function buildImageSummary(analysis, fromVer, toVer) {
   if (!analysis) return "Comparing image versions.";
-  const pct = analysis.percentChanged.toFixed(1);
-  const n = analysis.regions.length;
-  if (analysis.percentChanged < 0.15) {
+  if (analysis.dimensionMismatch) {
+    return `<strong>Summary:</strong> v${fromVer} is ${analysis.widthA}×${analysis.heightA} and v${toVer} is ${analysis.widthB}×${analysis.heightB}. Pixel comparison needs matching dimensions — use 2-up to compare visually.`;
+  }
+  const pct = (analysis.percentChanged || 0).toFixed(1);
+  const regions = analysis.regions || [];
+  const n = regions.length;
+  if ((analysis.percentChanged || 0) < 0.15) {
     return `<strong>Summary:</strong> v${fromVer} and v${toVer} look nearly identical (${pct}% of pixels differ).`;
   }
   if (!n) {
     return `<strong>Summary:</strong> about ${pct}% of pixels changed between v${fromVer} and v${toVer}, but no large clustered regions stood out.`;
   }
-  const top = analysis.regions
+  const top = regions
     .slice(0, 3)
-    .map((r) => r.label.toLowerCase())
+    .map((r) => (r.label || "region").toLowerCase())
     .join(", ");
   return `<strong>Summary:</strong> ${pct}% of pixels changed across ${n} region${n === 1 ? "" : "s"}. Largest changes: ${top}.`;
 }

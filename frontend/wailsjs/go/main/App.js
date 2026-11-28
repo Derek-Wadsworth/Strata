@@ -6,6 +6,10 @@ export function AddFile() {
   return window['go']['main']['App']['AddFile']();
 }
 
+export function AnalyzeImageDiff(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['AnalyzeImageDiff'](arg1, arg2, arg3, arg4);
+}
+
 export function CheckoutBranch(arg1, arg2) {
   return window['go']['main']['App']['CheckoutBranch'](arg1, arg2);
 }
@@ -34,10 +38,6 @@ export function GetVersionMedia(arg1, arg2) {
   return window['go']['main']['App']['GetVersionMedia'](arg1, arg2);
 }
 
-export function PreviewVersion(arg1, arg2) {
-  return window['go']['main']['App']['PreviewVersion'](arg1, arg2);
-}
-
 export function History(arg1) {
   return window['go']['main']['App']['History'](arg1);
 }
@@ -52,6 +52,10 @@ export function ListBranches(arg1) {
 
 export function ListFiles() {
   return window['go']['main']['App']['ListFiles']();
+}
+
+export function PreviewVersion(arg1, arg2) {
+  return window['go']['main']['App']['PreviewVersion'](arg1, arg2);
 }
 
 export function RemoveFile(arg1) {

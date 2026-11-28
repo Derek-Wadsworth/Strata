@@ -102,9 +102,9 @@ UI mockups: `docs/mockups/`.
 
 ## Status
 
-**Built:** watch → snapshot store → history/restore → text diffs → daemon → core API → Wails GUI → stats → file graph links → image diffs → **file-type plug-in registry (Milestone 14)** with text, image recognition, and generic fallback.
+**Built:** watch → snapshot store → history/restore → text diffs → daemon → core API → Wails GUI → stats → file graph links → file-type plug-ins (M14) → **image diffs in Go (M15)** with region analysis, sensitivity, cache, dimension-mismatch fallback, and Content zoom/metadata.
 
-**Next (design doc):** richer image engine caching (M15 polish), document diffs (M16), snapshot Git metadata (M17), then local Git / GitLab milestones.
+**Next (design doc):** document diffs (M16), snapshot Git metadata (M17), then local Git / GitLab milestones.
 
 **Note:** Strata-local SQLite branches exist from an earlier experiment. The current design treats Git as the only branch model; that local branch UI will be retired as Git integration lands.
 

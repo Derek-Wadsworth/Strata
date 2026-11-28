@@ -9,6 +9,7 @@ import (
 	"github.com/Derek-Wadsworth/Strata/internal/api"
 	"github.com/Derek-Wadsworth/Strata/internal/diff"
 	"github.com/Derek-Wadsworth/Strata/internal/graph"
+	"github.com/Derek-Wadsworth/Strata/internal/imagediff"
 	"github.com/Derek-Wadsworth/Strata/internal/media"
 	"github.com/Derek-Wadsworth/Strata/internal/stats"
 	"github.com/Derek-Wadsworth/Strata/internal/tracker"
@@ -390,6 +391,17 @@ func (a *App) DiffVersions(path string, fromVer, toVer int) (DiffInfo, error) {
 		}
 	}
 	return out, nil
+}
+
+// AnalyzeImageDiff runs pixel analysis for two image versions (sensitivity 0–100).
+func (a *App) AnalyzeImageDiff(path string, fromVer, toVer, sensitivity int) (imagediff.Analysis, error) {
+	if a.client == nil {
+		return imagediff.Analysis{}, fmt.Errorf("app not ready")
+	}
+	if fromVer < 1 || toVer < 1 {
+		return imagediff.Analysis{}, fmt.Errorf("both versions must be >= 1")
+	}
+	return a.client.AnalyzeImageDiff(path, fromVer, toVer, sensitivity)
 }
 
 // PreviewVersion returns file-type metadata for Content view / generic files.
