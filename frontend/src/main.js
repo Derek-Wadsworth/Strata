@@ -656,6 +656,12 @@ async function loadContent() {
       contentViewEl.innerHTML = renderGenericMeta(preview);
       return;
     }
+    // Document plug-in: show extracted text, not raw ZIP/XML bytes.
+    if (preview.plugin === "document") {
+      const sample = preview.textSample ?? "";
+      contentViewEl.textContent = sample === "" ? "(empty document)" : sample;
+      return;
+    }
     const text = await ShowVersion(selectedPath, selectedVersion);
     contentViewEl.textContent = text === "" ? "(empty file)" : text;
   } catch (err) {

@@ -5,6 +5,7 @@ import (
 	"io"
 
 	"github.com/Derek-Wadsworth/Strata/internal/diff"
+	"github.com/Derek-Wadsworth/Strata/internal/docextract"
 	"github.com/Derek-Wadsworth/Strata/internal/media"
 )
 
@@ -17,6 +18,9 @@ func (Text) Name() string { return "text" }
 
 func (Text) Match(path string, header []byte) bool {
 	if media.IsImagePath(path) || media.IsImageData(header) {
+		return false
+	}
+	if docextract.Supported(path) {
 		return false
 	}
 	return !diff.IsBinary(header)

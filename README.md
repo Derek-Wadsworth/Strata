@@ -58,10 +58,11 @@ Diff and preview go through `internal/filetype`: a registry picks a plug-in by p
 | Plug-in | Role |
 | --- | --- |
 | **text** | Line diffs for plain text |
-| **image** | Recognizes common images; pixel UI lives in the GUI |
+| **document** | Extracts text from Markdown, `.docx`, `.xlsx`, and (best-effort) PDF, then reuses the line diff |
+| **image** | Recognizes common images; pixel analysis in `internal/imagediff` |
 | **generic** | Fallback: format, size, hash — restore/export still work |
 
-Unknown binary types get a metadata view instead of a broken text dump.
+Unknown or unreadable binaries get a metadata view instead of a broken text dump.
 
 ## Quick start
 
@@ -102,9 +103,9 @@ UI mockups: `docs/mockups/`.
 
 ## Status
 
-**Built:** watch → snapshot store → history/restore → text diffs → daemon → core API → Wails GUI → stats → file graph links → file-type plug-ins (M14) → **image diffs in Go (M15)** with region analysis, sensitivity, cache, dimension-mismatch fallback, and Content zoom/metadata.
+**Built:** watch → snapshot store → history/restore → text diffs → daemon → core API → Wails GUI → stats → file graph links → file-type plug-ins (M14) → image diffs (M15) → **document diffs (M16)** for Markdown / Word / Excel / best-effort PDF.
 
-**Next (design doc):** document diffs (M16), snapshot Git metadata (M17), then local Git / GitLab milestones.
+**Next (design doc):** snapshot Git metadata (M17), then local Git / GitLab milestones.
 
 **Note:** Strata-local SQLite branches exist from an earlier experiment. The current design treats Git as the only branch model; that local branch UI will be retired as Git integration lands.
 

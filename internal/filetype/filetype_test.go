@@ -5,15 +5,15 @@ import (
 )
 
 func TestDefaultPicksText(t *testing.T) {
-	d := Default().For("notes.md", []byte("hello\n"))
+	d := Default().For("notes.txt", []byte("hello\n"))
 	if d.Name() != "text" {
 		t.Fatalf("plugin = %s, want text", d.Name())
 	}
-	res, err := Default().Diff("notes.md", []byte("a\n"), []byte("a\nb\n"))
+	res, err := Default().Diff("notes.txt", []byte("a\n"), []byte("a\nb\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Kind != KindText || res.LinesAdded != 1 || res.LinesRemoved != 0 {
+	if res.Kind != KindText || res.Plugin != "text" || res.LinesAdded != 1 || res.LinesRemoved != 0 {
 		t.Fatalf("result = %+v", res)
 	}
 	if len(res.Hunks) == 0 {

@@ -111,11 +111,12 @@ var (
 	defaultReg  *Registry
 )
 
-// Default returns the shared registry with image, text, and generic plug-ins.
+// Default returns the shared registry with image, document, text, and generic plug-ins.
 func Default() *Registry {
 	defaultOnce.Do(func() {
 		defaultReg = New()
 		defaultReg.Register(Image{})
+		defaultReg.Register(Document{})
 		defaultReg.Register(Text{})
 		defaultReg.Register(Generic{})
 	})
