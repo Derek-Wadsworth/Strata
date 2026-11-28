@@ -6,6 +6,7 @@ import {
   History,
   ShowVersion,
   GetVersionMedia,
+  PreviewVersion,
   RestoreVersion,
   DiffVersions,
   GetDashboard,
@@ -615,6 +616,11 @@ async function loadContent() {
     }
     $("content-image").classList.add("hidden");
     contentViewEl.classList.remove("hidden");
+    const preview = await PreviewVersion(selectedPath, selectedVersion);
+    if (preview.kind === "generic" || (preview.kind && preview.kind !== "text" && preview.kind !== "image")) {
+      contentViewEl.innerHTML = renderGenericMeta(preview);
+      return;
+    }
     const text = await ShowVersion(selectedPath, selectedVersion);
     contentViewEl.textContent = text === "" ? "(empty file)" : text;
   } catch (err) {
@@ -622,6 +628,21 @@ async function loadContent() {
     contentViewEl.classList.remove("hidden");
     contentViewEl.textContent = String(err);
   }
+}
+
+function renderGenericMeta(p) {
+  const shortHash = (p.hash || "").slice(0, 12);
+  return `<div class="generic-meta">
+    <strong>No rich preview for this file type</strong>
+    <dl>
+      <dt>Format</dt><dd>${escapeHtml(p.format || "unknown")}</dd>
+      <dt>Size</dt><dd>${formatBytes(p.size || 0)}</dd>
+      <dt>Hash</dt><dd><code>${escapeHtml(shortHash)}${(p.hash || "").length > 12 ? "…" : ""}</code></dd>
+      <dt>Saved</dt><dd>${escapeHtml(p.createdAt ? new Date(p.createdAt).toLocaleString() : "—")}</dd>
+      <dt>Plugin</dt><dd>${escapeHtml(p.plugin || "generic")}</dd>
+    </dl>
+    <p>Restore or export still works for any tracked version.</p>
+  </div>`;
 }
 
 async function loadDiff() {
@@ -900,11 +921,20 @@ function renderDiff() {
     return;
   }
 
-  if (d.binary) {
-    diffStatEl.textContent = "binary";
+  if (d.kind === "generic" || (d.binary && !d.isImage)) {
+    const kindLabel = d.kind === "image" ? "Image" : d.kind === "generic" ? "Binary / unknown" : "Binary";
+    diffStatEl.textContent = d.kind || "binary";
     diffHeadEl.className = "diff-head";
     diffHeadEl.innerHTML = `<span>${escapeHtml(fromLabel)}</span><span>${escapeHtml(toLabel)}</span>`;
-    diffViewEl.innerHTML = `<div class="diff-empty"><strong>Binary files differ</strong>Video diffs are planned later. Use Restore to bring back an earlier version.</div>`;
+    diffViewEl.innerHTML = `<div class="generic-meta">
+      <strong>${escapeHtml(kindLabel)} files differ</strong>
+      <dl>
+        <dt>Format</dt><dd>${escapeHtml(d.format || "unknown")}</dd>
+        <dt>Size</dt><dd>${formatBytes(d.sizeFrom || 0)} → ${formatBytes(d.sizeTo || 0)}</dd>
+        <dt>Plugin</dt><dd>${escapeHtml(d.plugin || "generic")}</dd>
+      </dl>
+      <p>Rich diffs for this type are not available yet. Use Restore to bring back an earlier version.</p>
+    </div>`;
     changeAnchors = [];
     updateChangeNav();
     return;

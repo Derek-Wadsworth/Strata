@@ -22,6 +22,8 @@ export function GetVersionMedia(arg1:string,arg2:number):Promise<main.MediaInfo>
 
 export function History(arg1:string):Promise<Array<main.VersionInfo>>;
 
+export function PreviewVersion(arg1:string,arg2:number):Promise<main.PreviewInfo>;
+
 export function LinkFiles(arg1:string,arg2:string,arg3:string):Promise<graph.Edge>;
 
 export function ListBranches(arg1:string):Promise<Array<main.BranchInfo>>;

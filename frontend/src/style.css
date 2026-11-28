@@ -952,6 +952,11 @@ textarea {
   word-break: break-word;
 }
 
+.content-view .generic-meta {
+  font-family: var(--font);
+  white-space: normal;
+}
+
 .diff-empty {
   padding: 18px;
   font-family: var(--font);
@@ -1239,6 +1244,42 @@ textarea {
 .chart-empty {
   padding: 14px 0;
   color: var(--ink-faint);
+}
+
+.generic-meta {
+  padding: 16px 18px;
+  color: var(--ink);
+  line-height: 1.45;
+}
+
+.generic-meta strong {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 14px;
+}
+
+.generic-meta dl {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  gap: 6px 12px;
+  margin: 0 0 12px;
+}
+
+.generic-meta dt {
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+
+.generic-meta dd {
+  margin: 0;
+  font-size: 13px;
+  word-break: break-all;
+}
+
+.generic-meta p {
+  margin: 0;
+  color: var(--ink-faint);
+  font-size: 12px;
 }
 
 .heat-grid {

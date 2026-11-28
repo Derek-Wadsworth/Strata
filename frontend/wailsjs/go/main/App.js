@@ -34,6 +34,10 @@ export function GetVersionMedia(arg1, arg2) {
   return window['go']['main']['App']['GetVersionMedia'](arg1, arg2);
 }
 
+export function PreviewVersion(arg1, arg2) {
+  return window['go']['main']['App']['PreviewVersion'](arg1, arg2);
+}
+
 export function History(arg1) {
   return window['go']['main']['App']['History'](arg1);
 }

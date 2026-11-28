@@ -309,11 +309,30 @@ type DiffInfo struct {
 	Path         string         `json:"path"`
 	FromVer      int            `json:"fromVer"`
 	ToVer        int            `json:"toVer"`
+	Kind         string         `json:"kind"` // text | image | generic
+	Plugin       string         `json:"plugin"`
+	Format       string         `json:"format"`
+	SizeFrom     int64          `json:"sizeFrom"`
+	SizeTo       int64          `json:"sizeTo"`
 	Binary       bool           `json:"binary"`
 	IsImage      bool           `json:"isImage"`
 	LinesAdded   int            `json:"linesAdded"`
 	LinesRemoved int            `json:"linesRemoved"`
 	Lines        []DiffLineInfo `json:"lines"`
+}
+
+// PreviewInfo is metadata for Content view on non-text files.
+type PreviewInfo struct {
+	Path       string `json:"path"`
+	Version    int    `json:"version"`
+	Hash       string `json:"hash"`
+	CreatedAt  string `json:"createdAt"`
+	Kind       string `json:"kind"`
+	Plugin     string `json:"plugin"`
+	Format     string `json:"format"`
+	Size       int64  `json:"size"`
+	TextSample string `json:"textSample"`
+	IsImage    bool   `json:"isImage"`
 }
 
 // MediaInfo is a version payload for previews (images, etc.).
@@ -349,8 +368,13 @@ func (a *App) DiffVersions(path string, fromVer, toVer int) (DiffInfo, error) {
 		Path:         res.Path,
 		FromVer:      res.FromVer,
 		ToVer:        res.ToVer,
-		Binary:       res.Diff.Binary,
-		IsImage:      media.IsImagePath(path),
+		Kind:         res.Kind,
+		Plugin:       res.Plugin,
+		Format:       res.Format,
+		SizeFrom:     res.SizeA,
+		SizeTo:       res.SizeB,
+		Binary:       res.Diff.Binary || res.Kind != "text",
+		IsImage:      res.Kind == "image" || media.IsImagePath(path),
 		LinesAdded:   res.Diff.LinesAdded,
 		LinesRemoved: res.Diff.LinesRemoved,
 		Lines:        make([]DiffLineInfo, 0),
@@ -366,6 +390,29 @@ func (a *App) DiffVersions(path string, fromVer, toVer int) (DiffInfo, error) {
 		}
 	}
 	return out, nil
+}
+
+// PreviewVersion returns file-type metadata for Content view / generic files.
+func (a *App) PreviewVersion(path string, version int) (PreviewInfo, error) {
+	if a.client == nil {
+		return PreviewInfo{}, fmt.Errorf("app not ready")
+	}
+	res, err := a.client.Preview(path, version)
+	if err != nil {
+		return PreviewInfo{}, err
+	}
+	return PreviewInfo{
+		Path:       res.Path,
+		Version:    res.Version,
+		Hash:       res.Hash,
+		CreatedAt:  res.CreatedAt.Format(time.RFC3339),
+		Kind:       res.Kind,
+		Plugin:     res.Plugin,
+		Format:     res.Format,
+		Size:       res.Size,
+		TextSample: res.TextSample,
+		IsImage:    res.Kind == "image",
+	}, nil
 }
 
 func opName(op diff.Op) string {

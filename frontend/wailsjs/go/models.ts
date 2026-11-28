@@ -132,6 +132,11 @@ export namespace main {
 	    path: string;
 	    fromVer: number;
 	    toVer: number;
+	    kind: string;
+	    plugin: string;
+	    format: string;
+	    sizeFrom: number;
+	    sizeTo: number;
 	    binary: boolean;
 	    isImage: boolean;
 	    linesAdded: number;
@@ -147,6 +152,11 @@ export namespace main {
 	        this.path = source["path"];
 	        this.fromVer = source["fromVer"];
 	        this.toVer = source["toVer"];
+	        this.kind = source["kind"];
+	        this.plugin = source["plugin"];
+	        this.format = source["format"];
+	        this.sizeFrom = source["sizeFrom"];
+	        this.sizeTo = source["sizeTo"];
 	        this.binary = source["binary"];
 	        this.isImage = source["isImage"];
 	        this.linesAdded = source["linesAdded"];
@@ -210,6 +220,36 @@ export namespace main {
 	        this.mime = source["mime"];
 	        this.base64 = source["base64"];
 	        this.size = source["size"];
+	        this.isImage = source["isImage"];
+	    }
+	}
+	export class PreviewInfo {
+	    path: string;
+	    version: number;
+	    hash: string;
+	    createdAt: string;
+	    kind: string;
+	    plugin: string;
+	    format: string;
+	    size: number;
+	    textSample: string;
+	    isImage: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new PreviewInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.version = source["version"];
+	        this.hash = source["hash"];
+	        this.createdAt = source["createdAt"];
+	        this.kind = source["kind"];
+	        this.plugin = source["plugin"];
+	        this.format = source["format"];
+	        this.size = source["size"];
+	        this.textSample = source["textSample"];
 	        this.isImage = source["isImage"];
 	    }
 	}

@@ -374,8 +374,19 @@ func parseDiffArgs(args []string) (path string, fromVer, toVer int, statOnly boo
 
 func printDiff(res tracker.DiffResult, statOnly bool) error {
 	fmt.Printf("--- %s (v%d)\n+++ %s (v%d)\n", res.Path, res.FromVer, res.Path, res.ToVer)
-	if res.Diff.Binary {
-		fmt.Println("binary files differ")
+	if res.Kind != "text" {
+		kind := res.Kind
+		if kind == "" {
+			kind = "generic"
+		}
+		fmt.Printf("%s files differ\n", kind)
+		if res.Format != "" {
+			fmt.Printf("  format: %s\n", res.Format)
+		}
+		if res.Plugin != "" {
+			fmt.Printf("  plugin: %s\n", res.Plugin)
+		}
+		fmt.Printf("  size:   %s → %s\n", formatBytes(res.SizeA), formatBytes(res.SizeB))
 		return nil
 	}
 	fmt.Printf("%s+%d -%d%s\n", ansiYellow, res.Diff.LinesAdded, res.Diff.LinesRemoved, ansiReset)
@@ -395,6 +406,21 @@ func printDiff(res tracker.DiffResult, statOnly bool) error {
 		}
 	}
 	return nil
+}
+
+func formatBytes(n int64) string {
+	const (
+		kb = 1024
+		mb = 1024 * kb
+	)
+	switch {
+	case n >= mb:
+		return fmt.Sprintf("%.1f MB", float64(n)/float64(mb))
+	case n >= kb:
+		return fmt.Sprintf("%.1f KB", float64(n)/float64(kb))
+	default:
+		return fmt.Sprintf("%d B", n)
+	}
 }
 
 func formatLineStats(added, removed *int) string {

@@ -124,6 +124,11 @@ func (c *Client) Diff(path string, fromVer, toVer int) (tracker.DiffResult, erro
 	return c.tracker.Diff(path, fromVer, toVer)
 }
 
+// Preview returns file-type metadata for a version.
+func (c *Client) Preview(path string, versionNum int) (tracker.PreviewResult, error) {
+	return c.tracker.Preview(path, versionNum)
+}
+
 // Dashboard returns aggregate stats for the GUI.
 func (c *Client) Dashboard() (stats.Dashboard, error) {
 	return c.tracker.Dashboard()

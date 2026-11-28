@@ -12,7 +12,7 @@ import (
 
 	"github.com/Derek-Wadsworth/Strata/internal/db"
 	"github.com/Derek-Wadsworth/Strata/internal/diff"
-	"github.com/Derek-Wadsworth/Strata/internal/media"
+	"github.com/Derek-Wadsworth/Strata/internal/filetype"
 	"github.com/Derek-Wadsworth/Strata/internal/stats"
 	"github.com/Derek-Wadsworth/Strata/internal/store"
 	"github.com/Derek-Wadsworth/Strata/internal/watcher"
@@ -440,7 +440,25 @@ type DiffResult struct {
 	Path    string
 	FromVer int
 	ToVer   int
+	Kind    string // text | image | generic
+	Plugin  string
+	Format  string
+	SizeA   int64
+	SizeB   int64
 	Diff    diff.Result
+}
+
+// PreviewResult is metadata for a single version via the file-type registry.
+type PreviewResult struct {
+	Path       string
+	Version    int
+	Hash       string
+	CreatedAt  time.Time
+	Kind       string
+	Plugin     string
+	Format     string
+	Size       int64
+	TextSample string
 }
 
 // Diff compares two versions of path.
@@ -482,18 +500,51 @@ func (t *Tracker) Diff(path string, fromVer, toVer int) (DiffResult, error) {
 		return DiffResult{}, fmt.Errorf("load version %d: %w", toVer, err)
 	}
 
-	res := diff.Compare(oldData, newData)
-	if media.IsImagePath(f.Path) || media.IsImageData(oldData) || media.IsImageData(newData) {
-		res.Binary = true
-		res.Hunks = nil
-		res.LinesAdded = 0
-		res.LinesRemoved = 0
+	ft, err := filetype.Default().Diff(f.Path, oldData, newData)
+	if err != nil {
+		return DiffResult{}, err
 	}
 	return DiffResult{
 		Path:    f.Path,
 		FromVer: fromVer,
 		ToVer:   toVer,
-		Diff:    res,
+		Kind:    string(ft.Kind),
+		Plugin:  ft.Plugin,
+		Format:  ft.Format,
+		SizeA:   ft.SizeA,
+		SizeB:   ft.SizeB,
+		Diff:    ft.TextDiff(),
+	}, nil
+}
+
+// Preview returns file-type metadata for a 1-based version.
+func (t *Tracker) Preview(path string, versionNum int) (PreviewResult, error) {
+	f, err := t.fileByPath(path)
+	if err != nil {
+		return PreviewResult{}, err
+	}
+	v, err := t.db.VersionByNumber(f.ID, versionNum)
+	if err != nil {
+		return PreviewResult{}, err
+	}
+	data, err := t.store.Load(v.Hash)
+	if err != nil {
+		return PreviewResult{}, fmt.Errorf("load version %d: %w", versionNum, err)
+	}
+	prev, err := filetype.Default().Preview(f.Path, data)
+	if err != nil {
+		return PreviewResult{}, err
+	}
+	return PreviewResult{
+		Path:       f.Path,
+		Version:    versionNum,
+		Hash:       v.Hash,
+		CreatedAt:  v.CreatedAt,
+		Kind:       string(prev.Kind),
+		Plugin:     prev.Plugin,
+		Format:     prev.Format,
+		Size:       prev.Size,
+		TextSample: prev.TextSample,
 	}, nil
 }
 
@@ -514,11 +565,11 @@ func (t *Tracker) lineStats(oldHash, newHash string) (added, removed *int) {
 	if err != nil {
 		return nil, nil
 	}
-	res := diff.Compare(oldData, newData)
-	if res.Binary {
+	ft, err := filetype.Default().Diff("", oldData, newData)
+	if err != nil || ft.Kind != filetype.KindText {
 		return nil, nil
 	}
-	a, r := res.LinesAdded, res.LinesRemoved
+	a, r := ft.LinesAdded, ft.LinesRemoved
 	return &a, &r
 }
 
