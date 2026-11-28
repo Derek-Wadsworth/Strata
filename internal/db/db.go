@@ -26,7 +26,9 @@ type Version struct {
 	CreatedAt    time.Time
 	LinesAdded   *int // nil when unknown / binary / first version
 	LinesRemoved *int
-	Branch       string // branch this version was recorded on
+	Branch       string // Git branch when known; may be empty outside Git
+	BaseCommit   string // Git HEAD commit when known
+	Cause        string // save | restore | git-*
 	Title        string // optional user-facing title
 }
 
@@ -160,6 +162,13 @@ CREATE INDEX idx_file_links_a ON file_links(a_id);
 CREATE INDEX idx_file_links_b ON file_links(b_id);
 `,
 		},
+		{
+			version: 5,
+			sql: `
+ALTER TABLE versions ADD COLUMN base_commit TEXT;
+ALTER TABLE versions ADD COLUMN cause TEXT NOT NULL DEFAULT 'save';
+`,
+		},
 	}
 
 	for _, m := range migrations {
@@ -283,7 +292,7 @@ func (d *DB) GetFileByPath(path string) (File, error) {
 // ListVersions returns versions for a file oldest-first (version 1, 2, ...).
 func (d *DB) ListVersions(fileID int64) ([]Version, error) {
 	rows, err := d.sql.Query(`
-		SELECT id, file_id, hash, size, created_at, lines_added, lines_removed, branch, title
+		SELECT id, file_id, hash, size, created_at, lines_added, lines_removed, branch, title, base_commit, cause
 		FROM versions
 		WHERE file_id = ?
 		ORDER BY id ASC`, fileID)
@@ -309,7 +318,7 @@ func (d *DB) VersionByNumber(fileID int64, number int) (Version, error) {
 		return Version{}, fmt.Errorf("version must be >= 1")
 	}
 	row := d.sql.QueryRow(`
-		SELECT id, file_id, hash, size, created_at, lines_added, lines_removed, branch, title
+		SELECT id, file_id, hash, size, created_at, lines_added, lines_removed, branch, title, base_commit, cause
 		FROM versions
 		WHERE file_id = ?
 		ORDER BY id ASC
@@ -326,16 +335,14 @@ func (d *DB) VersionByNumber(fileID int64, number int) (Version, error) {
 
 // InsertVersion appends a version row for a file.
 // linesAdded/linesRemoved may be nil when stats are unknown (first version or binary).
-// branch empty defaults to "main".
-func (d *DB) InsertVersion(fileID int64, hash string, size int64, createdAt time.Time, linesAdded, linesRemoved *int, branch string) (int64, error) {
-	if branch == "" {
-		branch = "main"
-	}
+// meta.Branch empty is stored as-is (linear / non-Git history). Pass "main" only when intentional.
+func (d *DB) InsertVersion(fileID int64, hash string, size int64, createdAt time.Time, linesAdded, linesRemoved *int, meta VersionMeta) (int64, error) {
+	meta = meta.Normalize()
 	res, err := d.sql.Exec(`
-		INSERT INTO versions(file_id, hash, size, created_at, lines_added, lines_removed, branch, title)
-		VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`,
+		INSERT INTO versions(file_id, hash, size, created_at, lines_added, lines_removed, branch, title, base_commit, cause)
+		VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
 		fileID, hash, size, createdAt.UTC().Format(time.RFC3339Nano),
-		nullInt(linesAdded), nullInt(linesRemoved), branch,
+		nullInt(linesAdded), nullInt(linesRemoved), meta.Branch, nullString(meta.BaseCommit), meta.Cause,
 	)
 	if err != nil {
 		return 0, fmt.Errorf("insert version: %w", err)
@@ -345,6 +352,13 @@ func (d *DB) InsertVersion(fileID int64, hash string, size int64, createdAt time
 		return 0, err
 	}
 	return id, nil
+}
+
+func nullString(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }
 
 func nullInt(v *int) any {
@@ -357,7 +371,7 @@ func nullInt(v *int) any {
 // LatestVersion returns the newest version for a file, or false if none exist.
 func (d *DB) LatestVersion(fileID int64) (Version, bool, error) {
 	row := d.sql.QueryRow(`
-		SELECT id, file_id, hash, size, created_at, lines_added, lines_removed, branch, title
+		SELECT id, file_id, hash, size, created_at, lines_added, lines_removed, branch, title, base_commit, cause
 		FROM versions
 		WHERE file_id = ?
 		ORDER BY id DESC
@@ -389,15 +403,18 @@ type VersionEvent struct {
 	CreatedAt    time.Time
 	LinesAdded   *int
 	LinesRemoved *int
+	Cause        string
 }
 
-// ListActiveVersionEvents returns all versions for active files, oldest first.
+// ListActiveVersionEvents returns versions for active files, oldest first.
+// Git-operation snapshots are omitted so they do not count as user work.
 func (d *DB) ListActiveVersionEvents() ([]VersionEvent, error) {
 	rows, err := d.sql.Query(`
-		SELECT f.path, v.size, v.created_at, v.lines_added, v.lines_removed
+		SELECT f.path, v.size, v.created_at, v.lines_added, v.lines_removed, v.cause
 		FROM versions v
 		INNER JOIN files f ON f.id = v.file_id
 		WHERE f.active = 1
+		  AND (v.cause IS NULL OR v.cause = '' OR v.cause NOT LIKE 'git-%')
 		ORDER BY v.created_at ASC, v.id ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("list version events: %w", err)
@@ -411,8 +428,9 @@ func (d *DB) ListActiveVersionEvents() ([]VersionEvent, error) {
 			createdAt    string
 			linesAdded   sql.NullInt64
 			linesRemoved sql.NullInt64
+			cause        sql.NullString
 		)
-		if err := rows.Scan(&ev.Path, &ev.Size, &createdAt, &linesAdded, &linesRemoved); err != nil {
+		if err := rows.Scan(&ev.Path, &ev.Size, &createdAt, &linesAdded, &linesRemoved, &cause); err != nil {
 			return nil, err
 		}
 		t, err := time.Parse(time.RFC3339Nano, createdAt)
@@ -430,6 +448,11 @@ func (d *DB) ListActiveVersionEvents() ([]VersionEvent, error) {
 		if linesRemoved.Valid {
 			n := int(linesRemoved.Int64)
 			ev.LinesRemoved = &n
+		}
+		if cause.Valid {
+			ev.Cause = cause.String
+		} else {
+			ev.Cause = CauseSave
 		}
 		out = append(out, ev)
 	}
@@ -490,8 +513,11 @@ func scanVersion(row rowScanner) (Version, error) {
 		linesAdded   sql.NullInt64
 		linesRemoved sql.NullInt64
 		title        sql.NullString
+		baseCommit   sql.NullString
+		cause        sql.NullString
+		branch       sql.NullString
 	)
-	if err := row.Scan(&v.ID, &v.FileID, &v.Hash, &v.Size, &createdAt, &linesAdded, &linesRemoved, &v.Branch, &title); err != nil {
+	if err := row.Scan(&v.ID, &v.FileID, &v.Hash, &v.Size, &createdAt, &linesAdded, &linesRemoved, &branch, &title, &baseCommit, &cause); err != nil {
 		return Version{}, err
 	}
 	t, err := time.Parse(time.RFC3339Nano, createdAt)
@@ -510,11 +536,19 @@ func scanVersion(row rowScanner) (Version, error) {
 		n := int(linesRemoved.Int64)
 		v.LinesRemoved = &n
 	}
-	if v.Branch == "" {
-		v.Branch = "main"
+	if branch.Valid {
+		v.Branch = branch.String
 	}
 	if title.Valid {
 		v.Title = title.String
+	}
+	if baseCommit.Valid {
+		v.BaseCommit = baseCommit.String
+	}
+	if cause.Valid && cause.String != "" {
+		v.Cause = cause.String
+	} else {
+		v.Cause = CauseSave
 	}
 	return v, nil
 }

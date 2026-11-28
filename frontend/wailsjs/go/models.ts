@@ -369,6 +369,8 @@ export namespace main {
 	    linesAdded?: number;
 	    linesRemoved?: number;
 	    branch: string;
+	    baseCommit: string;
+	    cause: string;
 	    title: string;
 	
 	    static createFrom(source: any = {}) {
@@ -383,6 +385,8 @@ export namespace main {
 	        this.linesAdded = source["linesAdded"];
 	        this.linesRemoved = source["linesRemoved"];
 	        this.branch = source["branch"];
+	        this.baseCommit = source["baseCommit"];
+	        this.cause = source["cause"];
 	        this.title = source["title"];
 	    }
 	}

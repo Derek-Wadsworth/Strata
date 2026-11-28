@@ -34,10 +34,10 @@ func TestBranchesAndTitles(t *testing.T) {
 	hash1 := "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899"
 	hash2 := "bbccddeeff00112233445566778899aabbccddeeff00112233445566778899aa"
 	hash3 := "ccddeeff00112233445566778899aabbccddeeff00112233445566778899aabb"
-	if _, err := d.InsertVersion(id, hash1, 1, time.Now(), nil, nil, "main"); err != nil {
+	if _, err := d.InsertVersion(id, hash1, 1, time.Now(), nil, nil, VersionMeta{Branch: "main"}); err != nil {
 		t.Fatalf("InsertVersion 1: %v", err)
 	}
-	if _, err := d.InsertVersion(id, hash2, 2, time.Now(), nil, nil, "main"); err != nil {
+	if _, err := d.InsertVersion(id, hash2, 2, time.Now(), nil, nil, VersionMeta{Branch: "main"}); err != nil {
 		t.Fatalf("InsertVersion 2: %v", err)
 	}
 
@@ -53,7 +53,7 @@ func TestBranchesAndTitles(t *testing.T) {
 		t.Fatalf("CurrentBranch after create = %q err=%v", cur, err)
 	}
 
-	if _, err := d.InsertVersion(id, hash3, 3, time.Now(), nil, nil, cur); err != nil {
+	if _, err := d.InsertVersion(id, hash3, 3, time.Now(), nil, nil, VersionMeta{Branch: cur}); err != nil {
 		t.Fatalf("InsertVersion 3: %v", err)
 	}
 	versions, err := d.ListVersions(id)

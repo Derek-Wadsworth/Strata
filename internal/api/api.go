@@ -125,6 +125,11 @@ func (c *Client) Diff(path string, fromVer, toVer int) (tracker.DiffResult, erro
 	return c.tracker.Diff(path, fromVer, toVer)
 }
 
+// RecordGitSnapshot records a version created by a Git operation (M18+).
+func (c *Client) RecordGitSnapshot(path, cause, gitBranch, baseCommit string) (tracker.SnapshotResult, error) {
+	return c.tracker.RecordGitSnapshot(path, cause, gitBranch, baseCommit)
+}
+
 // Preview returns file-type metadata for a version.
 func (c *Client) Preview(path string, versionNum int) (tracker.PreviewResult, error) {
 	return c.tracker.Preview(path, versionNum)

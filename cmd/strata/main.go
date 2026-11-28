@@ -151,15 +151,31 @@ func run(args []string) error {
 				return nil
 			}
 			w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-			fmt.Fprintln(w, "VERSION\tBRANCH\tTIME\tSIZE\tCHANGES\tTITLE")
+			fmt.Fprintln(w, "VERSION\tBRANCH\tCAUSE\tBASE\tTIME\tSIZE\tCHANGES\tTITLE")
 			for _, e := range entries {
 				title := e.Title
 				if title == "" {
 					title = "-"
 				}
-				fmt.Fprintf(w, "%d\t%s\t%s\t%d\t%s\t%s\n",
+				branch := e.Branch
+				if branch == "" {
+					branch = "-"
+				}
+				base := e.BaseCommit
+				if base == "" {
+					base = "-"
+				} else if len(base) > 12 {
+					base = base[:12]
+				}
+				cause := e.Cause
+				if cause == "" {
+					cause = "save"
+				}
+				fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n",
 					e.Number,
-					e.Branch,
+					branch,
+					cause,
+					base,
 					e.CreatedAt.Local().Format(time.RFC3339),
 					e.Size,
 					formatLineStats(e.LinesAdded, e.LinesRemoved),

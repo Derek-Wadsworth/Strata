@@ -482,21 +482,30 @@ function renderVersions() {
   const graphW = laneX(laneCount - 1) + 14;
 
   for (const v of shown) {
-    const branch = v.branch || "main";
+    const branch = v.branch || (v.cause && String(v.cause).startsWith("git-") ? "git" : "—");
     const li = document.createElement("li");
     li.className = `vrow${v.number === selectedVersion ? " active" : ""}`;
     li.style.setProperty("--graph-w", `${graphW}px`);
-    const meta = [changesHtml(v.linesAdded, v.linesRemoved), formatSize(v.size)].filter(Boolean).join(" · ");
+    const cause = v.cause && v.cause !== "save" ? v.cause : "";
+    const base = v.baseCommit ? String(v.baseCommit).slice(0, 7) : "";
+    const meta = [
+      changesHtml(v.linesAdded, v.linesRemoved),
+      escapeHtml(formatSize(v.size)),
+      cause ? escapeHtml(`cause ${cause}`) : "",
+      base ? escapeHtml(`@${base}`) : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
     li.innerHTML = `
       <div class="graph-cell">${graphCellHtml(v, spans)}</div>
       <div class="vrow-body">
         <div class="vrow-top">
           <span class="vrow-num">v${v.number}</span>
-          <span class="${pillClass(branch)}">${escapeHtml(branch)}</span>
+          <span class="${pillClass(v.branch || "main")}">${escapeHtml(branch)}</span>
           <span class="vrow-time" title="${escapeHtml(new Date(v.createdAt).toLocaleString())}">${escapeHtml(relTime(v.createdAt))}</span>
         </div>
         <div class="vrow-title" title="Double-click to rename">${escapeHtml(titleFor(v))}</div>
-        <div class="vrow-meta">${escapeHtml(meta)}</div>
+        <div class="vrow-meta">${meta}</div>
       </div>`;
     li.addEventListener("click", () => selectVersion(v.number));
     li.querySelector(".vrow-title").addEventListener("dblclick", (e) => {

@@ -99,11 +99,11 @@ func (t *Tracker) Add(path string) (versionNum int, err error) {
 	}
 
 	added, removed := t.lineStatsAgainstLatest(fileID, hash)
-	branch, err := t.db.CurrentBranch(fileID)
+	meta, err := t.metaForUserSave(fileID)
 	if err != nil {
 		return 0, err
 	}
-	if _, err := t.db.InsertVersion(fileID, hash, info.Size(), time.Now(), added, removed, branch); err != nil {
+	if _, err := t.db.InsertVersion(fileID, hash, info.Size(), time.Now(), added, removed, meta); err != nil {
 		return 0, err
 	}
 
@@ -158,6 +158,10 @@ type SnapshotResult struct {
 
 // SnapshotIfChanged stores a new version when content differs from the latest.
 func (t *Tracker) SnapshotIfChanged(path string) (SnapshotResult, error) {
+	return t.snapshotIfChangedWithCause(path, db.CauseSave)
+}
+
+func (t *Tracker) snapshotIfChangedWithCause(path, cause string) (SnapshotResult, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return SnapshotResult{}, fmt.Errorf("resolve path: %w", err)
@@ -209,11 +213,14 @@ func (t *Tracker) SnapshotIfChanged(path string) (SnapshotResult, error) {
 	if ok {
 		added, removed = t.lineStats(latest.Hash, hash)
 	}
-	branch, err := t.db.CurrentBranch(f.ID)
+	meta, err := t.metaForUserSave(f.ID)
 	if err != nil {
 		return SnapshotResult{}, err
 	}
-	if _, err := t.db.InsertVersion(f.ID, hash, info.Size(), time.Now(), added, removed, branch); err != nil {
+	if cause != "" {
+		meta.Cause = cause
+	}
+	if _, err := t.db.InsertVersion(f.ID, hash, info.Size(), time.Now(), added, removed, meta); err != nil {
 		return SnapshotResult{}, err
 	}
 	n, err := t.db.CountVersions(f.ID)
@@ -330,6 +337,8 @@ type HistoryEntry struct {
 	LinesAdded   *int
 	LinesRemoved *int
 	Branch       string
+	BaseCommit   string
+	Cause        string
 	Title        string
 }
 
@@ -353,10 +362,81 @@ func (t *Tracker) History(path string) ([]HistoryEntry, error) {
 			LinesAdded:   v.LinesAdded,
 			LinesRemoved: v.LinesRemoved,
 			Branch:       v.Branch,
+			BaseCommit:   v.BaseCommit,
+			Cause:        v.Cause,
 			Title:        v.Title,
 		})
 	}
 	return out, nil
+}
+
+// metaForUserSave builds metadata for an ordinary edit snapshot.
+// Outside Git, branch stays empty (linear history). Legacy Strata branch names
+// are only recorded when the user explicitly left "main" in the UI.
+func (t *Tracker) metaForUserSave(fileID int64) (db.VersionMeta, error) {
+	branch, err := t.db.CurrentBranch(fileID)
+	if err != nil {
+		return db.VersionMeta{}, err
+	}
+	if branch == "main" {
+		branch = ""
+	}
+	return db.VersionMeta{Branch: branch, Cause: db.CauseSave}, nil
+}
+
+// RecordGitSnapshot stores a version produced by a Git operation (checkout/pull/merge).
+// These are excluded from "your work" stats. Used by Milestone 18+.
+func (t *Tracker) RecordGitSnapshot(path string, cause, gitBranch, baseCommit string) (SnapshotResult, error) {
+	switch cause {
+	case db.CauseGitCheckout, db.CauseGitPull, db.CauseGitMerge:
+	default:
+		return SnapshotResult{}, fmt.Errorf("invalid git cause %q", cause)
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return SnapshotResult{}, fmt.Errorf("resolve path: %w", err)
+	}
+	f, err := t.db.GetActiveFileByPath(abs)
+	if err != nil {
+		return SnapshotResult{}, err
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return SnapshotResult{}, fmt.Errorf("stat file: %w", err)
+	}
+	hash, err := t.store.Save(abs)
+	if err != nil {
+		return SnapshotResult{}, fmt.Errorf("snapshot: %w", err)
+	}
+	latest, ok, err := t.db.LatestVersion(f.ID)
+	if err != nil {
+		return SnapshotResult{}, err
+	}
+	if ok && latest.Hash == hash {
+		n, err := t.db.CountVersions(f.ID)
+		if err != nil {
+			return SnapshotResult{}, err
+		}
+		return SnapshotResult{Path: abs, Hash: hash, VersionNum: n, Skipped: true}, nil
+	}
+	var added, removed *int
+	if ok {
+		added, removed = t.lineStats(latest.Hash, hash)
+	}
+	meta := db.VersionMeta{
+		Branch:     gitBranch,
+		BaseCommit: baseCommit,
+		Cause:      cause,
+	}
+	if _, err := t.db.InsertVersion(f.ID, hash, info.Size(), time.Now(), added, removed, meta); err != nil {
+		return SnapshotResult{}, err
+	}
+	n, err := t.db.CountVersions(f.ID)
+	if err != nil {
+		return SnapshotResult{}, err
+	}
+	t.emitVersionCreated(abs, n)
+	return SnapshotResult{Path: abs, Hash: hash, VersionNum: n}, nil
 }
 
 // BranchInfo is a named branch for a tracked file.
@@ -654,7 +734,7 @@ func (t *Tracker) Restore(path string, versionNum int) (RestoreResult, error) {
 
 	result := RestoreResult{Path: abs, RestoredVersion: versionNum}
 	if _, statErr := os.Stat(abs); statErr == nil && f.Active {
-		pre, err := t.SnapshotIfChanged(abs)
+		pre, err := t.snapshotIfChangedWithCause(abs, db.CauseRestore)
 		if err != nil {
 			return RestoreResult{}, fmt.Errorf("snapshot before restore: %w", err)
 		}

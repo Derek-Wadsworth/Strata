@@ -91,6 +91,8 @@ type VersionInfo struct {
 	LinesAdded   *int   `json:"linesAdded"`
 	LinesRemoved *int   `json:"linesRemoved"`
 	Branch       string `json:"branch"`
+	BaseCommit   string `json:"baseCommit"`
+	Cause        string `json:"cause"`
 	Title        string `json:"title"`
 }
 
@@ -179,6 +181,8 @@ func (a *App) History(path string) ([]VersionInfo, error) {
 			LinesAdded:   e.LinesAdded,
 			LinesRemoved: e.LinesRemoved,
 			Branch:       e.Branch,
+			BaseCommit:   e.BaseCommit,
+			Cause:        e.Cause,
 			Title:        e.Title,
 		})
 	}

@@ -103,9 +103,9 @@ UI mockups: `docs/mockups/`.
 
 ## Status
 
-**Built:** watch → snapshot store → history/restore → text diffs → daemon → core API → Wails GUI → stats → file graph links → file-type plug-ins (M14) → image diffs (M15) → **document diffs (M16)** for Markdown / Word / Excel / best-effort PDF.
+**Built:** watch → snapshot store → history/restore → text diffs → daemon → core API → Wails GUI → stats → file graph links → file-type plug-ins (M14) → image diffs (M15) → document diffs (M16) → **snapshot Git metadata (M17)** (`branch`, `base_commit`, `cause`; Git-op snapshots excluded from work stats).
 
-**Next (design doc):** snapshot Git metadata (M17), then local Git / GitLab milestones.
+**Next (design doc):** local Git client via `gitx` (M18), then remote sync / GitLab milestones.
 
 **Note:** Strata-local SQLite branches exist from an earlier experiment. The current design treats Git as the only branch model; that local branch UI will be retired as Git integration lands.
 

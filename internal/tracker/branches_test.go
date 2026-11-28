@@ -61,8 +61,13 @@ func TestBranchCheckoutRecordsNewVersions(t *testing.T) {
 	if len(hist) != 3 {
 		t.Fatalf("versions = %d", len(hist))
 	}
-	if hist[0].Branch != "main" || hist[1].Branch != "main" {
+	// Outside Git, default saves stay linear (empty branch). Explicit Strata
+	// branch labels only appear after CreateBranch / switch away from main.
+	if hist[0].Branch != "" || hist[1].Branch != "" {
 		t.Fatalf("early branches = %q %q", hist[0].Branch, hist[1].Branch)
+	}
+	if hist[0].Cause != db.CauseSave || hist[1].Cause != db.CauseSave {
+		t.Fatalf("early causes = %q %q", hist[0].Cause, hist[1].Cause)
 	}
 	if hist[2].Branch != "experiment" {
 		t.Fatalf("v3 branch = %q", hist[2].Branch)
