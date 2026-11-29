@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Derek-Wadsworth/Strata/internal/db"
@@ -40,6 +41,7 @@ type Tracker struct {
 	maxFileBytes int64
 	log          *slog.Logger
 	imgCache     *imagediff.Cache
+	watchPause   atomic.Int32
 
 	mu   sync.Mutex
 	subs map[chan Event]struct{}
@@ -99,7 +101,7 @@ func (t *Tracker) Add(path string) (versionNum int, err error) {
 	}
 
 	added, removed := t.lineStatsAgainstLatest(fileID, hash)
-	meta, err := t.metaForUserSave(fileID)
+	meta, err := t.metaForUserSave(fileID, abs)
 	if err != nil {
 		return 0, err
 	}
@@ -166,6 +168,13 @@ func (t *Tracker) snapshotIfChangedWithCause(path, cause string) (SnapshotResult
 	if err != nil {
 		return SnapshotResult{}, fmt.Errorf("resolve path: %w", err)
 	}
+	if t.watchingPaused() && cause == db.CauseSave {
+		n := 0
+		if f, err := t.db.GetActiveFileByPath(abs); err == nil {
+			n, _ = t.db.CountVersions(f.ID)
+		}
+		return SnapshotResult{Path: abs, VersionNum: n, Skipped: true}, nil
+	}
 
 	f, err := t.db.GetActiveFileByPath(abs)
 	if err != nil {
@@ -213,7 +222,7 @@ func (t *Tracker) snapshotIfChangedWithCause(path, cause string) (SnapshotResult
 	if ok {
 		added, removed = t.lineStats(latest.Hash, hash)
 	}
-	meta, err := t.metaForUserSave(f.ID)
+	meta, err := t.metaForUserSave(f.ID, abs)
 	if err != nil {
 		return SnapshotResult{}, err
 	}
@@ -371,9 +380,10 @@ func (t *Tracker) History(path string) ([]HistoryEntry, error) {
 }
 
 // metaForUserSave builds metadata for an ordinary edit snapshot.
-// Outside Git, branch stays empty (linear history). Legacy Strata branch names
-// are only recorded when the user explicitly left "main" in the UI.
-func (t *Tracker) metaForUserSave(fileID int64) (db.VersionMeta, error) {
+// When path is inside a Git repo, branch/base_commit come from Git.
+// Otherwise branch stays empty (linear history), unless a legacy Strata
+// branch other than "main" is checked out in the UI.
+func (t *Tracker) metaForUserSave(fileID int64, path string) (db.VersionMeta, error) {
 	branch, err := t.db.CurrentBranch(fileID)
 	if err != nil {
 		return db.VersionMeta{}, err
@@ -381,7 +391,8 @@ func (t *Tracker) metaForUserSave(fileID int64) (db.VersionMeta, error) {
 	if branch == "main" {
 		branch = ""
 	}
-	return db.VersionMeta{Branch: branch, Cause: db.CauseSave}, nil
+	meta := db.VersionMeta{Branch: branch, Cause: db.CauseSave}
+	return t.enrichMetaWithGit(path, meta), nil
 }
 
 // RecordGitSnapshot stores a version produced by a Git operation (checkout/pull/merge).

@@ -11,6 +11,7 @@ import (
 	"github.com/Derek-Wadsworth/Strata/internal/config"
 	"github.com/Derek-Wadsworth/Strata/internal/daemon"
 	"github.com/Derek-Wadsworth/Strata/internal/db"
+	"github.com/Derek-Wadsworth/Strata/internal/gitx"
 	"github.com/Derek-Wadsworth/Strata/internal/graph"
 	"github.com/Derek-Wadsworth/Strata/internal/imagediff"
 	"github.com/Derek-Wadsworth/Strata/internal/stats"
@@ -128,6 +129,46 @@ func (c *Client) Diff(path string, fromVer, toVer int) (tracker.DiffResult, erro
 // RecordGitSnapshot records a version created by a Git operation (M18+).
 func (c *Client) RecordGitSnapshot(path, cause, gitBranch, baseCommit string) (tracker.SnapshotResult, error) {
 	return c.tracker.RecordGitSnapshot(path, cause, gitBranch, baseCommit)
+}
+
+// GitAvailable reports whether the git CLI is installed.
+func (c *Client) GitAvailable() error {
+	return c.tracker.GitAvailable()
+}
+
+// LinkGitRepo discovers and records the Git root for path.
+func (c *Client) LinkGitRepo(path string) (string, error) {
+	return c.tracker.LinkGitRepo(path)
+}
+
+// ListGitRepos returns linked repository roots.
+func (c *Client) ListGitRepos() ([]db.GitRepo, error) {
+	return c.tracker.ListGitRepos()
+}
+
+// GitStatus returns status for the repo containing path.
+func (c *Client) GitStatus(path string) (gitx.Status, error) {
+	return c.tracker.GitStatus(path)
+}
+
+// GitBranches lists local Git branches for the repo containing path.
+func (c *Client) GitBranches(path string) ([]string, error) {
+	return c.tracker.GitBranches(path)
+}
+
+// GitCheckout switches Git branch.
+func (c *Client) GitCheckout(path, branch string) error {
+	return c.tracker.GitCheckout(path, branch)
+}
+
+// GitCreateBranch creates and checks out a Git branch.
+func (c *Client) GitCreateBranch(path, branch string) error {
+	return c.tracker.GitCreateBranch(path, branch)
+}
+
+// GitCommit commits dirty Strata-tracked files in the repo containing path.
+func (c *Client) GitCommit(path, message string) (tracker.GitCommitResult, error) {
+	return c.tracker.GitCommit(path, message)
 }
 
 // Preview returns file-type metadata for a version.

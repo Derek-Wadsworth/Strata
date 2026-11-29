@@ -1,3 +1,26 @@
+export namespace gitx {
+	
+	export class FileChange {
+	    path: string;
+	    code: string;
+	    staged: boolean;
+	    dirty: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new FileChange(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.code = source["code"];
+	        this.staged = source["staged"];
+	        this.dirty = source["dirty"];
+	    }
+	}
+
+}
+
 export namespace graph {
 	
 	export class Edge {
@@ -291,6 +314,56 @@ export namespace main {
 	        this.missing = source["missing"];
 	        this.addedAt = source["addedAt"];
 	    }
+	}
+	export class GitStatusInfo {
+	    available: boolean;
+	    linked: boolean;
+	    root: string;
+	    branch: string;
+	    oid: string;
+	    ahead: number;
+	    behind: number;
+	    dirty: number;
+	    detached: boolean;
+	    error: string;
+	    files: gitx.FileChange[];
+	
+	    static createFrom(source: any = {}) {
+	        return new GitStatusInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.linked = source["linked"];
+	        this.root = source["root"];
+	        this.branch = source["branch"];
+	        this.oid = source["oid"];
+	        this.ahead = source["ahead"];
+	        this.behind = source["behind"];
+	        this.dirty = source["dirty"];
+	        this.detached = source["detached"];
+	        this.error = source["error"];
+	        this.files = this.convertValues(source["files"], gitx.FileChange);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class MediaInfo {
 	    path: string;
@@ -600,6 +673,31 @@ export namespace stats {
 	
 	
 	
+
+}
+
+export namespace tracker {
+	
+	export class GitCommitResult {
+	    root: string;
+	    oid: string;
+	    branch: string;
+	    message: string;
+	    files: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new GitCommitResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.root = source["root"];
+	        this.oid = source["oid"];
+	        this.branch = source["branch"];
+	        this.message = source["message"];
+	        this.files = source["files"];
+	    }
+	}
 
 }
 

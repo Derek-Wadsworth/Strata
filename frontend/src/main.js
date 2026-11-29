@@ -18,6 +18,11 @@ import {
   CheckoutBranch,
   CreateBranch,
   SetVersionTitle,
+  GetGitStatus,
+  LinkGitRepo,
+  ListGitBranches,
+  GitCheckoutBranch,
+  GitCommitFiles,
 } from "../wailsjs/go/main/App.js";
 import { EventsOn } from "../wailsjs/runtime/runtime.js";
 import { laneOf, versionsOnBranch, versionVisibleOnBranch } from "./branches.js";
@@ -386,6 +391,7 @@ async function selectFile(path, keepVersion = null) {
   if (changed) expandedFolds = new Set();
   selectedNameEl.textContent = baseName(path);
   selectedPathEl.textContent = path;
+  refreshGitStrip();
   versions = (await History(path)) || [];
   await loadBranches(path);
   renderFiles();
@@ -1904,6 +1910,91 @@ branchNameInput.addEventListener("keydown", (e) => {
 });
 branchModalEl.addEventListener("click", (e) => {
   if (e.target === branchModalEl) closeBranchModal();
+});
+
+async function refreshGitStrip() {
+  const strip = $("git-strip");
+  const label = $("git-strip-label");
+  const meta = $("git-strip-meta");
+  const branchSel = $("git-branch-select");
+  const commitBtn = $("git-commit-btn");
+  const linkBtn = $("git-link-btn");
+  if (!selectedPath) {
+    strip.classList.add("hidden");
+    return;
+  }
+  strip.classList.remove("hidden");
+  try {
+    const st = await GetGitStatus(selectedPath);
+    if (!st.available) {
+      label.textContent = "Git";
+      meta.textContent = "git not installed";
+      branchSel.innerHTML = "";
+      branchSel.disabled = true;
+      commitBtn.disabled = true;
+      linkBtn.disabled = true;
+      return;
+    }
+    linkBtn.disabled = false;
+    if (!st.linked) {
+      label.textContent = "Git";
+      meta.textContent = st.error || "not a git repository — link a repo folder";
+      branchSel.innerHTML = "";
+      branchSel.disabled = true;
+      commitBtn.disabled = true;
+      return;
+    }
+    const br = st.detached ? "(detached)" : st.branch || "—";
+    label.textContent = "Git";
+    const sync =
+      st.ahead || st.behind ? ` · ↑${st.ahead} ↓${st.behind}` : st.oid ? ` · ${String(st.oid).slice(0, 7)}` : "";
+    meta.textContent = `${baseName(st.root)} · ${st.dirty} dirty${sync}`;
+    commitBtn.disabled = st.dirty < 1;
+    const branches = (await ListGitBranches(selectedPath).catch(() => [])) || [];
+    branchSel.disabled = false;
+    branchSel.innerHTML = branches.map((b) => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join("");
+    if (st.branch) branchSel.value = st.branch;
+  } catch (err) {
+    meta.textContent = String(err);
+  }
+}
+
+$("git-link-btn").addEventListener("click", async () => {
+  if (!selectedPath) return;
+  try {
+    const root = await LinkGitRepo(selectedPath);
+    showToast(`Linked ${root}`);
+    await refreshGitStrip();
+  } catch (err) {
+    showToast(String(err));
+  }
+});
+
+$("git-branch-select").addEventListener("change", async () => {
+  if (!selectedPath) return;
+  const name = $("git-branch-select").value;
+  try {
+    await GitCheckoutBranch(selectedPath, name);
+    showToast(`Checked out ${name}`);
+    await refreshFiles(selectedPath);
+    await refreshGitStrip();
+  } catch (err) {
+    showToast(String(err));
+    await refreshGitStrip();
+  }
+});
+
+$("git-commit-btn").addEventListener("click", async () => {
+  if (!selectedPath) return;
+  const message = window.prompt("Commit message", "Update tracked files");
+  if (!message) return;
+  try {
+    const res = await GitCommitFiles(selectedPath, message);
+    showToast(`Committed ${res.files} file(s) · ${String(res.oid || "").slice(0, 7)}`);
+    await refreshGitStrip();
+  } catch (err) {
+    showToast(String(err));
+  }
 });
 
 EventsOn("version:created", async (payload) => {

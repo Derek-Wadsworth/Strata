@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Derek-Wadsworth/Strata/internal/api"
 	"github.com/Derek-Wadsworth/Strata/internal/diff"
+	"github.com/Derek-Wadsworth/Strata/internal/gitx"
 	"github.com/Derek-Wadsworth/Strata/internal/graph"
 	"github.com/Derek-Wadsworth/Strata/internal/imagediff"
 	"github.com/Derek-Wadsworth/Strata/internal/media"
@@ -472,4 +474,90 @@ func (a *App) UnlinkFiles(pathA, pathB string) error {
 		return fmt.Errorf("app not ready")
 	}
 	return a.client.Unlink(pathA, pathB)
+}
+
+// GitStatusInfo is repo status for the GUI strip.
+type GitStatusInfo struct {
+	Available bool           `json:"available"`
+	Linked    bool           `json:"linked"`
+	Root      string         `json:"root"`
+	Branch    string         `json:"branch"`
+	OID       string         `json:"oid"`
+	Ahead     int            `json:"ahead"`
+	Behind    int            `json:"behind"`
+	Dirty     int            `json:"dirty"`
+	Detached  bool           `json:"detached"`
+	Error     string         `json:"error"`
+	Files     []gitx.FileChange `json:"files"`
+}
+
+// GetGitStatus returns Git status for the repo containing path (empty path = no selection).
+func (a *App) GetGitStatus(path string) (GitStatusInfo, error) {
+	if a.client == nil {
+		return GitStatusInfo{}, fmt.Errorf("app not ready")
+	}
+	info := GitStatusInfo{Available: true}
+	if err := a.client.GitAvailable(); err != nil {
+		info.Available = false
+		info.Error = err.Error()
+		return info, nil
+	}
+	if strings.TrimSpace(path) == "" {
+		return info, nil
+	}
+	st, err := a.client.GitStatus(path)
+	if err != nil {
+		info.Error = err.Error()
+		return info, nil
+	}
+	info.Linked = true
+	info.Root = st.Root
+	info.Branch = st.Branch
+	info.OID = st.OID
+	info.Ahead = st.Ahead
+	info.Behind = st.Behind
+	info.Dirty = st.Dirty
+	info.Detached = st.Detached
+	info.Files = st.Files
+	return info, nil
+}
+
+// LinkGitRepo discovers and stores the Git root for path.
+func (a *App) LinkGitRepo(path string) (string, error) {
+	if a.client == nil {
+		return "", fmt.Errorf("app not ready")
+	}
+	return a.client.LinkGitRepo(path)
+}
+
+// ListGitBranches returns local Git branch names for path's repo.
+func (a *App) ListGitBranches(path string) ([]string, error) {
+	if a.client == nil {
+		return nil, fmt.Errorf("app not ready")
+	}
+	return a.client.GitBranches(path)
+}
+
+// GitCheckoutBranch switches the Git branch for path's repo.
+func (a *App) GitCheckoutBranch(path, branch string) error {
+	if a.client == nil {
+		return fmt.Errorf("app not ready")
+	}
+	return a.client.GitCheckout(path, branch)
+}
+
+// GitCreateBranch creates and checks out a Git branch.
+func (a *App) GitCreateBranch(path, branch string) error {
+	if a.client == nil {
+		return fmt.Errorf("app not ready")
+	}
+	return a.client.GitCreateBranch(path, branch)
+}
+
+// GitCommitFiles commits dirty Strata-tracked files ("turn snapshots into a commit").
+func (a *App) GitCommitFiles(path, message string) (tracker.GitCommitResult, error) {
+	if a.client == nil {
+		return tracker.GitCommitResult{}, fmt.Errorf("app not ready")
+	}
+	return a.client.GitCommit(path, message)
 }

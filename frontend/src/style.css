@@ -734,6 +734,33 @@ textarea {
   color: var(--ink);
 }
 
+.git-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-raised);
+  font-size: 12px;
+}
+
+.git-strip-label {
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.git-strip-meta {
+  color: var(--ink-faint);
+  flex: 1;
+  min-width: 120px;
+}
+
+#git-branch-select {
+  min-width: 110px;
+  max-width: 200px;
+}
+
 /* ———————————————————— Main ———————————————————— */
 .main-body {
   flex: 1;

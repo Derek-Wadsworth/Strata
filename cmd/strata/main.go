@@ -222,6 +222,8 @@ func run(args []string) error {
 			fmt.Printf("unlinked %s ↔ %s\n", a, b)
 			return nil
 		})
+	case "git":
+		return runGit(args[1:])
 	case "graph":
 		return withClient(nil, func(c *api.Client) error {
 			g, err := c.Graph()
@@ -357,6 +359,11 @@ func usageText() string {
   strata show <file> <version>
   strata restore <file> <version>
   strata export <file> <version> <dest>
+  strata git status <path>
+  strata git link <path>
+  strata git branch <path>
+  strata git checkout <path> <branch>
+  strata git commit <path> <message>
   strata watch <file>
   strata version`
 }
@@ -515,6 +522,97 @@ func runBranch(args []string) error {
 		})
 	default:
 		return fmt.Errorf("unknown branch command %q\nusage: strata branch list|create|switch ...", args[0])
+	}
+}
+
+func runGit(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: strata git status|link|branch|checkout|commit ...")
+	}
+	switch args[0] {
+	case "status":
+		if len(args) != 2 {
+			return fmt.Errorf("usage: strata git status <path>")
+		}
+		return withClient(nil, func(c *api.Client) error {
+			if err := c.GitAvailable(); err != nil {
+				return err
+			}
+			st, err := c.GitStatus(args[1])
+			if err != nil {
+				return err
+			}
+			br := st.Branch
+			if br == "" {
+				br = "(detached)"
+			}
+			fmt.Printf("repo:    %s\nbranch:  %s\noid:     %s\nahead:   %d\nbehind:  %d\ndirty:   %d\n",
+				st.Root, br, st.OID, st.Ahead, st.Behind, st.Dirty)
+			for _, f := range st.Files {
+				fmt.Printf("  %s %s\n", f.Code, f.Path)
+			}
+			return nil
+		})
+	case "link":
+		if len(args) != 2 {
+			return fmt.Errorf("usage: strata git link <path>")
+		}
+		return withClient(nil, func(c *api.Client) error {
+			root, err := c.LinkGitRepo(args[1])
+			if err != nil {
+				return err
+			}
+			fmt.Printf("linked git repo %s\n", root)
+			return nil
+		})
+	case "branch":
+		if len(args) != 2 {
+			return fmt.Errorf("usage: strata git branch <path>")
+		}
+		return withClient(nil, func(c *api.Client) error {
+			branches, err := c.GitBranches(args[1])
+			if err != nil {
+				return err
+			}
+			st, _ := c.GitStatus(args[1])
+			for _, b := range branches {
+				mark := "  "
+				if b == st.Branch {
+					mark = "* "
+				}
+				fmt.Printf("%s%s\n", mark, b)
+			}
+			return nil
+		})
+	case "checkout":
+		if len(args) != 3 {
+			return fmt.Errorf("usage: strata git checkout <path> <branch>")
+		}
+		return withClient(nil, func(c *api.Client) error {
+			if err := c.GitCheckout(args[1], args[2]); err != nil {
+				return err
+			}
+			fmt.Printf("checked out %s\n", args[2])
+			return nil
+		})
+	case "commit":
+		if len(args) < 3 {
+			return fmt.Errorf("usage: strata git commit <path> <message>")
+		}
+		msg := args[2]
+		for _, p := range args[3:] {
+			msg += " " + p
+		}
+		return withClient(nil, func(c *api.Client) error {
+			res, err := c.GitCommit(args[1], msg)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("committed %s (%d file(s)) on %s\noid %s\n", res.Root, res.Files, res.Branch, res.OID)
+			return nil
+		})
+	default:
+		return fmt.Errorf("unknown git command %q", args[0])
 	}
 }
 

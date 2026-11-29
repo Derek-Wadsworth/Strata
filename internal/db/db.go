@@ -169,6 +169,16 @@ ALTER TABLE versions ADD COLUMN base_commit TEXT;
 ALTER TABLE versions ADD COLUMN cause TEXT NOT NULL DEFAULT 'save';
 `,
 		},
+		{
+			version: 6,
+			sql: `
+CREATE TABLE git_repos (
+	id INTEGER PRIMARY KEY,
+	root_path TEXT NOT NULL UNIQUE,
+	linked_at TEXT NOT NULL
+);
+`,
+		},
 	}
 
 	for _, m := range migrations {

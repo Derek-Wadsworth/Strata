@@ -30,12 +30,28 @@ export function GetDashboard() {
   return window['go']['main']['App']['GetDashboard']();
 }
 
+export function GetGitStatus(arg1) {
+  return window['go']['main']['App']['GetGitStatus'](arg1);
+}
+
 export function GetGraph() {
   return window['go']['main']['App']['GetGraph']();
 }
 
 export function GetVersionMedia(arg1, arg2) {
   return window['go']['main']['App']['GetVersionMedia'](arg1, arg2);
+}
+
+export function GitCheckoutBranch(arg1, arg2) {
+  return window['go']['main']['App']['GitCheckoutBranch'](arg1, arg2);
+}
+
+export function GitCommitFiles(arg1, arg2) {
+  return window['go']['main']['App']['GitCommitFiles'](arg1, arg2);
+}
+
+export function GitCreateBranch(arg1, arg2) {
+  return window['go']['main']['App']['GitCreateBranch'](arg1, arg2);
 }
 
 export function History(arg1) {
@@ -46,12 +62,20 @@ export function LinkFiles(arg1, arg2, arg3) {
   return window['go']['main']['App']['LinkFiles'](arg1, arg2, arg3);
 }
 
+export function LinkGitRepo(arg1) {
+  return window['go']['main']['App']['LinkGitRepo'](arg1);
+}
+
 export function ListBranches(arg1) {
   return window['go']['main']['App']['ListBranches'](arg1);
 }
 
 export function ListFiles() {
   return window['go']['main']['App']['ListFiles']();
+}
+
+export function ListGitBranches(arg1) {
+  return window['go']['main']['App']['ListGitBranches'](arg1);
 }
 
 export function PreviewVersion(arg1, arg2) {

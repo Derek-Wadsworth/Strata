@@ -4,6 +4,7 @@ import {main} from '../models';
 import {imagediff} from '../models';
 import {stats} from '../models';
 import {graph} from '../models';
+import {tracker} from '../models';
 
 export function AddFile():Promise<main.FileInfo>;
 
@@ -19,17 +20,29 @@ export function DiffVersions(arg1:string,arg2:number,arg3:number):Promise<main.D
 
 export function GetDashboard():Promise<stats.Dashboard>;
 
+export function GetGitStatus(arg1:string):Promise<main.GitStatusInfo>;
+
 export function GetGraph():Promise<graph.Graph>;
 
 export function GetVersionMedia(arg1:string,arg2:number):Promise<main.MediaInfo>;
+
+export function GitCheckoutBranch(arg1:string,arg2:string):Promise<void>;
+
+export function GitCommitFiles(arg1:string,arg2:string):Promise<tracker.GitCommitResult>;
+
+export function GitCreateBranch(arg1:string,arg2:string):Promise<void>;
 
 export function History(arg1:string):Promise<Array<main.VersionInfo>>;
 
 export function LinkFiles(arg1:string,arg2:string,arg3:string):Promise<graph.Edge>;
 
+export function LinkGitRepo(arg1:string):Promise<string>;
+
 export function ListBranches(arg1:string):Promise<Array<main.BranchInfo>>;
 
 export function ListFiles():Promise<Array<main.FileInfo>>;
+
+export function ListGitBranches(arg1:string):Promise<Array<string>>;
 
 export function PreviewVersion(arg1:string,arg2:number):Promise<main.PreviewInfo>;
 

@@ -47,7 +47,8 @@ The core library knows nothing about the CLI or GUI. Both frontends call the sam
 | Snapshot content | Content-addressed files (SHA-256) |
 | Text diff | sergi/go-diff via `internal/filetype` plug-ins |
 | GUI | Wails |
-| Team remotes (planned) | `git` CLI + GitLab API behind a host interface |
+| Local Git | `internal/gitx` wrapping the `git` CLI |
+| Team remotes (planned) | GitLab API behind a host interface |
 
 Data lives under `%APPDATA%\Strata` on Windows (or `~/.strata` on macOS/Linux): `strata.db`, `objects/`, `config.json`, `strata.pid`, `strata.log`. Snapshots stay on each machine; Git is the source of truth for commits once integration lands.
 
@@ -103,9 +104,9 @@ UI mockups: `docs/mockups/`.
 
 ## Status
 
-**Built:** watch → snapshot store → history/restore → text diffs → daemon → core API → Wails GUI → stats → file graph links → file-type plug-ins (M14) → image diffs (M15) → document diffs (M16) → **snapshot Git metadata (M17)** (`branch`, `base_commit`, `cause`; Git-op snapshots excluded from work stats).
+**Built:** … → snapshot Git metadata (M17) → **local Git client (M18)** via `gitx` (status, link repo, commit tracked files, branch checkout with watcher pause + tagged snapshots).
 
-**Next (design doc):** local Git client via `gitx` (M18), then remote sync / GitLab milestones.
+**Next (design doc):** remote sync / offline outbox (M19), then GitLab sign-in (M20).
 
 **Note:** Strata-local SQLite branches exist from an earlier experiment. The current design treats Git as the only branch model; that local branch UI will be retired as Git integration lands.
 
