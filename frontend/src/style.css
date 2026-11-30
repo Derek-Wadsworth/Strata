@@ -756,6 +756,16 @@ textarea {
   min-width: 120px;
 }
 
+.git-strip-sync {
+  color: var(--ink-faint);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.git-strip-sync.is-offline {
+  color: var(--warn, #c47b2b);
+}
+
 #git-branch-select {
   min-width: 110px;
   max-width: 200px;

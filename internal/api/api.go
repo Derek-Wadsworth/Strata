@@ -11,6 +11,7 @@ import (
 	"github.com/Derek-Wadsworth/Strata/internal/config"
 	"github.com/Derek-Wadsworth/Strata/internal/daemon"
 	"github.com/Derek-Wadsworth/Strata/internal/db"
+	"github.com/Derek-Wadsworth/Strata/internal/gitsync"
 	"github.com/Derek-Wadsworth/Strata/internal/gitx"
 	"github.com/Derek-Wadsworth/Strata/internal/graph"
 	"github.com/Derek-Wadsworth/Strata/internal/imagediff"
@@ -27,6 +28,7 @@ type Client struct {
 	cfg      config.Config
 	database *db.DB
 	tracker  *tracker.Tracker
+	syncer   *gitsync.Service
 	log      *slog.Logger
 }
 
@@ -59,14 +61,23 @@ func Open(log *slog.Logger) (*Client, error) {
 		_ = database.Close()
 		return nil, err
 	}
+	tr := tracker.New(database, snapshots, tracker.Options{
+		Debounce:     cfg.Debounce(),
+		MaxFileBytes: cfg.MaxFileBytes,
+		Log:          log,
+	})
 	return &Client{
 		dataDir:  dataDir,
 		cfg:      cfg,
 		database: database,
-		tracker: tracker.New(database, snapshots, tracker.Options{
-			Debounce:     cfg.Debounce(),
-			MaxFileBytes: cfg.MaxFileBytes,
-			Log:          log,
+		tracker:  tr,
+		syncer: gitsync.New(database, gitsync.Options{
+			Log:    log,
+			Pause:  tr.PauseWatching,
+			Resume: tr.ResumeWatching,
+			AfterPull: func(root string) {
+				_ = tr.TagGitCause(root, db.CauseGitPull)
+			},
 		}),
 		log: log,
 	}, nil
@@ -171,6 +182,59 @@ func (c *Client) GitCommit(path, message string) (tracker.GitCommitResult, error
 	return c.tracker.GitCommit(path, message)
 }
 
+// SyncStatus returns connectivity / outbox indicator state.
+func (c *Client) SyncStatus() (gitsync.Status, error) {
+	return c.syncer.Status()
+}
+
+// GitFetch updates remote-tracking refs (does not touch the working tree).
+func (c *Client) GitFetch(ctx context.Context, path string) error {
+	return c.syncer.FetchNow(ctx, path)
+}
+
+// GitPushResult describes a push attempt.
+type GitPushResult struct {
+	Queued bool   `json:"queued"`
+	Root   string `json:"root"`
+}
+
+// GitPush pushes to origin, queuing in the outbox when the network is down.
+func (c *Client) GitPush(ctx context.Context, path string) (GitPushResult, error) {
+	root, err := gitx.Root(path)
+	if err != nil {
+		return GitPushResult{}, err
+	}
+	queued, err := c.syncer.Push(ctx, root, true)
+	if err != nil {
+		return GitPushResult{}, err
+	}
+	return GitPushResult{Queued: queued, Root: root}, nil
+}
+
+// GitPullResult describes a pull attempt.
+type GitPullResult struct {
+	Queued bool   `json:"queued"`
+	Root   string `json:"root"`
+	Mode   string `json:"mode"`
+}
+
+// GitPull integrates upstream (merge or rebase), queuing when offline.
+func (c *Client) GitPull(ctx context.Context, path, mode string) (GitPullResult, error) {
+	root, err := gitx.Root(path)
+	if err != nil {
+		return GitPullResult{}, err
+	}
+	pm := gitx.PullMerge
+	if mode == string(gitx.PullRebase) {
+		pm = gitx.PullRebase
+	}
+	queued, err := c.syncer.Pull(ctx, root, pm, true)
+	if err != nil {
+		return GitPullResult{}, err
+	}
+	return GitPullResult{Queued: queued, Root: root, Mode: string(pm)}, nil
+}
+
 // Preview returns file-type metadata for a version.
 func (c *Client) Preview(path string, versionNum int) (tracker.PreviewResult, error) {
 	return c.tracker.Preview(path, versionNum)
@@ -246,8 +310,9 @@ func (c *Client) CatchUp() ([]tracker.SnapshotResult, error) {
 	return c.tracker.CatchUp()
 }
 
-// Run watches tracked files until ctx is cancelled.
+// Run watches tracked files until ctx is cancelled, and starts remote sync.
 func (c *Client) Run(ctx context.Context, onVersion func(tracker.SnapshotResult)) error {
+	go c.syncer.Run(ctx)
 	return c.tracker.Run(ctx, onVersion)
 }
 

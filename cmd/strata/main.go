@@ -527,7 +527,7 @@ func runBranch(args []string) error {
 
 func runGit(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: strata git status|link|branch|checkout|commit ...")
+		return fmt.Errorf("usage: strata git status|link|branch|checkout|commit|fetch|push|pull|sync-status ...")
 	}
 	switch args[0] {
 	case "status":
@@ -611,8 +611,72 @@ func runGit(args []string) error {
 			fmt.Printf("committed %s (%d file(s)) on %s\noid %s\n", res.Root, res.Files, res.Branch, res.OID)
 			return nil
 		})
+	case "fetch":
+		path := ""
+		if len(args) >= 2 {
+			path = args[1]
+		}
+		return withClient(nil, func(c *api.Client) error {
+			if err := c.GitFetch(context.Background(), path); err != nil {
+				return err
+			}
+			if path == "" {
+				fmt.Println("fetched linked repos")
+			} else {
+				fmt.Printf("fetched %s\n", path)
+			}
+			return nil
+		})
+	case "push":
+		if len(args) != 2 {
+			return fmt.Errorf("usage: strata git push <path>")
+		}
+		return withClient(nil, func(c *api.Client) error {
+			res, err := c.GitPush(context.Background(), args[1])
+			if err != nil {
+				return err
+			}
+			if res.Queued {
+				fmt.Printf("offline — push queued for %s\n", res.Root)
+				return nil
+			}
+			fmt.Printf("pushed %s\n", res.Root)
+			return nil
+		})
+	case "pull":
+		if len(args) < 2 || len(args) > 3 {
+			return fmt.Errorf("usage: strata git pull <path> [merge|rebase]")
+		}
+		mode := "merge"
+		if len(args) == 3 {
+			mode = args[2]
+		}
+		return withClient(nil, func(c *api.Client) error {
+			res, err := c.GitPull(context.Background(), args[1], mode)
+			if err != nil {
+				return err
+			}
+			if res.Queued {
+				fmt.Printf("offline — pull queued for %s (%s)\n", res.Root, res.Mode)
+				return nil
+			}
+			fmt.Printf("pulled %s (%s)\n", res.Root, res.Mode)
+			return nil
+		})
+	case "sync-status":
+		return withClient(nil, func(c *api.Client) error {
+			st, err := c.SyncStatus()
+			if err != nil {
+				return err
+			}
+			fmt.Println(st.Message)
+			if st.LastError != "" {
+				fmt.Printf("last error: %s\n", st.LastError)
+			}
+			return nil
+		})
 	default:
-		return fmt.Errorf("unknown git command %q", args[0])
+		return fmt.Errorf("unknown git command %q\nusage: strata git status|link|branch|checkout|commit|fetch|push|pull|sync-status ...", args[0])
 	}
 }
 

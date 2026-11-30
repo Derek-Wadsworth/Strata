@@ -561,3 +561,69 @@ func (a *App) GitCommitFiles(path, message string) (tracker.GitCommitResult, err
 	}
 	return a.client.GitCommit(path, message)
 }
+
+// SyncStatusInfo is the offline / last-synced indicator for the GUI.
+type SyncStatusInfo struct {
+	Online      bool   `json:"online"`
+	LastSynced  string `json:"lastSynced"`
+	OutboxCount int    `json:"outboxCount"`
+	Message     string `json:"message"`
+	LastError   string `json:"lastError"`
+}
+
+// GetSyncStatus returns connectivity and outbox state.
+func (a *App) GetSyncStatus() (SyncStatusInfo, error) {
+	if a.client == nil {
+		return SyncStatusInfo{}, fmt.Errorf("app not ready")
+	}
+	st, err := a.client.SyncStatus()
+	if err != nil {
+		return SyncStatusInfo{}, err
+	}
+	info := SyncStatusInfo{
+		Online:      st.Online,
+		OutboxCount: st.OutboxCount,
+		Message:     st.Message,
+		LastError:   st.LastError,
+	}
+	if !st.LastSyncedAt.IsZero() {
+		info.LastSynced = st.LastSyncedAt.Format(time.RFC3339)
+	}
+	return info, nil
+}
+
+// GitFetchRemote updates remote-tracking refs for path's repo (or all if empty).
+func (a *App) GitFetchRemote(path string) error {
+	if a.client == nil {
+		return fmt.Errorf("app not ready")
+	}
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return a.client.GitFetch(ctx, path)
+}
+
+// GitPushRemote pushes to origin; queues in the outbox when offline.
+func (a *App) GitPushRemote(path string) (api.GitPushResult, error) {
+	if a.client == nil {
+		return api.GitPushResult{}, fmt.Errorf("app not ready")
+	}
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return a.client.GitPush(ctx, path)
+}
+
+// GitPullRemote pulls with merge or rebase; queues when offline.
+func (a *App) GitPullRemote(path, mode string) (api.GitPullResult, error) {
+	if a.client == nil {
+		return api.GitPullResult{}, fmt.Errorf("app not ready")
+	}
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return a.client.GitPull(ctx, path, mode)
+}

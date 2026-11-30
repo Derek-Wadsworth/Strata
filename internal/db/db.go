@@ -179,6 +179,26 @@ CREATE TABLE git_repos (
 );
 `,
 		},
+		{
+			version: 7,
+			sql: `
+CREATE TABLE outbox (
+	id INTEGER PRIMARY KEY,
+	kind TEXT NOT NULL,
+	payload TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	attempts INTEGER NOT NULL DEFAULT 0,
+	last_error TEXT
+);
+CREATE INDEX idx_outbox_created ON outbox(created_at);
+
+CREATE TABLE remote_cache (
+	key TEXT PRIMARY KEY,
+	body TEXT NOT NULL,
+	fetched_at TEXT NOT NULL
+);
+`,
+		},
 	}
 
 	for _, m := range migrations {

@@ -38,6 +38,10 @@ export function GetGraph() {
   return window['go']['main']['App']['GetGraph']();
 }
 
+export function GetSyncStatus() {
+  return window['go']['main']['App']['GetSyncStatus']();
+}
+
 export function GetVersionMedia(arg1, arg2) {
   return window['go']['main']['App']['GetVersionMedia'](arg1, arg2);
 }
@@ -52,6 +56,18 @@ export function GitCommitFiles(arg1, arg2) {
 
 export function GitCreateBranch(arg1, arg2) {
   return window['go']['main']['App']['GitCreateBranch'](arg1, arg2);
+}
+
+export function GitFetchRemote(arg1) {
+  return window['go']['main']['App']['GitFetchRemote'](arg1);
+}
+
+export function GitPullRemote(arg1, arg2) {
+  return window['go']['main']['App']['GitPullRemote'](arg1, arg2);
+}
+
+export function GitPushRemote(arg1) {
+  return window['go']['main']['App']['GitPushRemote'](arg1);
 }
 
 export function History(arg1) {

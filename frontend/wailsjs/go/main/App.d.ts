@@ -5,6 +5,7 @@ import {imagediff} from '../models';
 import {stats} from '../models';
 import {graph} from '../models';
 import {tracker} from '../models';
+import {api} from '../models';
 
 export function AddFile():Promise<main.FileInfo>;
 
@@ -24,6 +25,8 @@ export function GetGitStatus(arg1:string):Promise<main.GitStatusInfo>;
 
 export function GetGraph():Promise<graph.Graph>;
 
+export function GetSyncStatus():Promise<main.SyncStatusInfo>;
+
 export function GetVersionMedia(arg1:string,arg2:number):Promise<main.MediaInfo>;
 
 export function GitCheckoutBranch(arg1:string,arg2:string):Promise<void>;
@@ -31,6 +34,12 @@ export function GitCheckoutBranch(arg1:string,arg2:string):Promise<void>;
 export function GitCommitFiles(arg1:string,arg2:string):Promise<tracker.GitCommitResult>;
 
 export function GitCreateBranch(arg1:string,arg2:string):Promise<void>;
+
+export function GitFetchRemote(arg1:string):Promise<void>;
+
+export function GitPullRemote(arg1:string,arg2:string):Promise<api.GitPullResult>;
+
+export function GitPushRemote(arg1:string):Promise<api.GitPushResult>;
 
 export function History(arg1:string):Promise<Array<main.VersionInfo>>;
 

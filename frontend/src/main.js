@@ -19,10 +19,14 @@ import {
   CreateBranch,
   SetVersionTitle,
   GetGitStatus,
+  GetSyncStatus,
   LinkGitRepo,
   ListGitBranches,
   GitCheckoutBranch,
   GitCommitFiles,
+  GitFetchRemote,
+  GitPullRemote,
+  GitPushRemote,
 } from "../wailsjs/go/main/App.js";
 import { EventsOn } from "../wailsjs/runtime/runtime.js";
 import { laneOf, versionsOnBranch, versionVisibleOnBranch } from "./branches.js";
@@ -1912,6 +1916,19 @@ branchModalEl.addEventListener("click", (e) => {
   if (e.target === branchModalEl) closeBranchModal();
 });
 
+async function refreshSyncStrip() {
+  const el = $("git-strip-sync");
+  if (!el) return;
+  try {
+    const st = await GetSyncStatus();
+    el.textContent = st.message || "";
+    el.classList.toggle("is-offline", !st.online);
+    el.title = st.lastError || st.message || "Remote sync";
+  } catch {
+    el.textContent = "";
+  }
+}
+
 async function refreshGitStrip() {
   const strip = $("git-strip");
   const label = $("git-strip-label");
@@ -1919,6 +1936,9 @@ async function refreshGitStrip() {
   const branchSel = $("git-branch-select");
   const commitBtn = $("git-commit-btn");
   const linkBtn = $("git-link-btn");
+  const fetchBtn = $("git-fetch-btn");
+  const pullBtn = $("git-pull-btn");
+  const pushBtn = $("git-push-btn");
   if (!selectedPath) {
     strip.classList.add("hidden");
     return;
@@ -1933,6 +1953,9 @@ async function refreshGitStrip() {
       branchSel.disabled = true;
       commitBtn.disabled = true;
       linkBtn.disabled = true;
+      fetchBtn.disabled = true;
+      pullBtn.disabled = true;
+      pushBtn.disabled = true;
       return;
     }
     linkBtn.disabled = false;
@@ -1942,18 +1965,24 @@ async function refreshGitStrip() {
       branchSel.innerHTML = "";
       branchSel.disabled = true;
       commitBtn.disabled = true;
+      fetchBtn.disabled = true;
+      pullBtn.disabled = true;
+      pushBtn.disabled = true;
       return;
     }
-    const br = st.detached ? "(detached)" : st.branch || "—";
     label.textContent = "Git";
     const sync =
       st.ahead || st.behind ? ` · ↑${st.ahead} ↓${st.behind}` : st.oid ? ` · ${String(st.oid).slice(0, 7)}` : "";
     meta.textContent = `${baseName(st.root)} · ${st.dirty} dirty${sync}`;
     commitBtn.disabled = st.dirty < 1;
+    fetchBtn.disabled = false;
+    pullBtn.disabled = false;
+    pushBtn.disabled = false;
     const branches = (await ListGitBranches(selectedPath).catch(() => [])) || [];
     branchSel.disabled = false;
     branchSel.innerHTML = branches.map((b) => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join("");
     if (st.branch) branchSel.value = st.branch;
+    await refreshSyncStrip();
   } catch (err) {
     meta.textContent = String(err);
   }
@@ -1996,6 +2025,49 @@ $("git-commit-btn").addEventListener("click", async () => {
     showToast(String(err));
   }
 });
+
+$("git-fetch-btn").addEventListener("click", async () => {
+  if (!selectedPath) return;
+  try {
+    await GitFetchRemote(selectedPath);
+    showToast("Fetched remotes");
+    await refreshGitStrip();
+  } catch (err) {
+    showToast(String(err));
+    await refreshSyncStrip();
+  }
+});
+
+$("git-pull-btn").addEventListener("click", async () => {
+  if (!selectedPath) return;
+  try {
+    const res = await GitPullRemote(selectedPath, "merge");
+    showToast(res.queued ? "Offline — pull queued" : `Pulled (${res.mode || "merge"})`);
+    await refreshFiles(selectedPath);
+    await refreshGitStrip();
+  } catch (err) {
+    showToast(String(err));
+    await refreshSyncStrip();
+  }
+});
+
+$("git-push-btn").addEventListener("click", async () => {
+  if (!selectedPath) return;
+  try {
+    const res = await GitPushRemote(selectedPath);
+    showToast(res.queued ? "Offline — push queued" : "Pushed");
+    await refreshGitStrip();
+  } catch (err) {
+    showToast(String(err));
+    await refreshSyncStrip();
+  }
+});
+
+setInterval(() => {
+  if ($("git-strip") && !$("git-strip").classList.contains("hidden")) {
+    refreshSyncStrip().catch(() => {});
+  }
+}, 15000);
 
 EventsOn("version:created", async (payload) => {
   if (appMode === "stats") {

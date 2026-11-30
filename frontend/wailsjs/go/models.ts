@@ -1,3 +1,38 @@
+export namespace api {
+	
+	export class GitPullResult {
+	    queued: boolean;
+	    root: string;
+	    mode: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new GitPullResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.queued = source["queued"];
+	        this.root = source["root"];
+	        this.mode = source["mode"];
+	    }
+	}
+	export class GitPushResult {
+	    queued: boolean;
+	    root: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new GitPushResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.queued = source["queued"];
+	        this.root = source["root"];
+	    }
+	}
+
+}
+
 export namespace gitx {
 	
 	export class FileChange {
@@ -433,6 +468,26 @@ export namespace main {
 	        this.restoredVersion = source["restoredVersion"];
 	        this.createdSafetyNet = source["createdSafetyNet"];
 	        this.safetyVersionNum = source["safetyVersionNum"];
+	    }
+	}
+	export class SyncStatusInfo {
+	    online: boolean;
+	    lastSynced: string;
+	    outboxCount: number;
+	    message: string;
+	    lastError: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SyncStatusInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.online = source["online"];
+	        this.lastSynced = source["lastSynced"];
+	        this.outboxCount = source["outboxCount"];
+	        this.message = source["message"];
+	        this.lastError = source["lastError"];
 	    }
 	}
 	export class VersionInfo {

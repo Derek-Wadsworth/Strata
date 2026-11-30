@@ -107,6 +107,15 @@ type GitCommitResult struct {
 	Files   int    `json:"files"`
 }
 
+// TagGitCause records snapshots for tracked files under path's repo root.
+func (t *Tracker) TagGitCause(path, cause string) error {
+	root, err := gitx.Root(path)
+	if err != nil {
+		return err
+	}
+	return t.tagTrackedUnderRoot(root, cause)
+}
+
 // GitCommit stages Strata-tracked dirty files under the repo and commits them.
 func (t *Tracker) GitCommit(path, message string) (GitCommitResult, error) {
 	root, err := gitx.Root(path)

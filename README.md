@@ -33,7 +33,7 @@ Working name: **Strata**.
 | Core library (internal/...)                     |
 | tracker · watcher · store · db · diff ·         |
 | filetype · stats · graph                        |
-| (+ later: gitx · sync · host · merge · ci)      |
+| gitx · gitsync · (+ later: host · merge · ci)   |
 +-------------------------------------------------+
 ```
 
@@ -48,6 +48,7 @@ The core library knows nothing about the CLI or GUI. Both frontends call the sam
 | Text diff | sergi/go-diff via `internal/filetype` plug-ins |
 | GUI | Wails |
 | Local Git | `internal/gitx` wrapping the `git` CLI |
+| Remote sync | `internal/gitsync` — fetch loop, push/pull, offline outbox |
 | Team remotes (planned) | GitLab API behind a host interface |
 
 Data lives under `%APPDATA%\Strata` on Windows (or `~/.strata` on macOS/Linux): `strata.db`, `objects/`, `config.json`, `strata.pid`, `strata.log`. Snapshots stay on each machine; Git is the source of truth for commits once integration lands.
@@ -104,9 +105,9 @@ UI mockups: `docs/mockups/`.
 
 ## Status
 
-**Built:** … → snapshot Git metadata (M17) → **local Git client (M18)** via `gitx` (status, link repo, commit tracked files, branch checkout with watcher pause + tagged snapshots).
+**Built:** … → local Git client (M18) → **remote sync / offline outbox (M19)** via `gitsync` (background fetch, ahead/behind, push/pull with merge|rebase, connectivity from failed requests + backoff, SQLite outbox replay, sync status in GUI/CLI).
 
-**Next (design doc):** remote sync / offline outbox (M19), then GitLab sign-in (M20).
+**Next (design doc):** GitLab sign-in (M20).
 
 **Note:** Strata-local SQLite branches exist from an earlier experiment. The current design treats Git as the only branch model; that local branch UI will be retired as Git integration lands.
 
