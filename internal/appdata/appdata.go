@@ -51,3 +51,8 @@ func ConfigPath(dataDir string) string {
 func LogPath(dataDir string) string {
 	return filepath.Join(dataDir, "strata.log")
 }
+
+// HostDataDir is where a local Strata host stores users, tokens, and bare repos.
+func HostDataDir(dataDir string) string {
+	return filepath.Join(dataDir, "host")
+}

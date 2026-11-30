@@ -1,6 +1,6 @@
 # Strata
 
-Local-first desktop app that tracks files you choose, saves a version on every change, shows rich diffs, and (next) lets small teams share projects through Git on GitLab — with no web UI of its own.
+Local-first desktop app that tracks files you choose, saves a version on every change, shows rich diffs, and lets small teams share projects through **Git on a Strata-owned host** — with **no project web UI**. The cloud holds history; only the Strata app shows the project.
 
 Working name: **Strata**.
 
@@ -11,14 +11,14 @@ Working name: **Strata**.
 - Show visual diffs between versions (text today; images; more file types via plug-ins)
 - Provide statistics about how files and projects evolve
 - Link related files (code, docs, plans) and display them as a graph
-- Let small teams share projects through **Git + GitLab** (merge requests, conflicts, pipelines inside the app) — planned
+- Let small teams share through **Git + a Strata host** (merge requests, conflicts, and actions later — all inside the app)
 
 ## Non-goals (for now)
 
-- Real-time co-editing of a single file — teams share through Git / GitLab
+- Real-time co-editing of a single file — teams share through Git
 - Replacing Git — Strata adds automatic save-level history **between** commits
 - Merging Strata’s own snapshot “branches” — branches and merges live in Git
-- A hosted web product or custom sync protocol
+- A hosted **web product** that browses projects (API-only host; Strata is the client)
 - Semantic audio/video diffs (optional later; files can still be versioned and restored)
 
 ## Architecture
@@ -32,8 +32,8 @@ Working name: **Strata**.
 +------------------------v------------------------+
 | Core library (internal/...)                     |
 | tracker · watcher · store · db · diff ·         |
-| filetype · stats · graph                        |
-| gitx · gitsync · (+ later: host · merge · ci)   |
+| filetype · stats · graph · gitx · gitsync ·     |
+| host · hostserver · (+ later: merge · ci)       |
 +-------------------------------------------------+
 ```
 
@@ -49,9 +49,9 @@ The core library knows nothing about the CLI or GUI. Both frontends call the sam
 | GUI | Wails |
 | Local Git | `internal/gitx` wrapping the `git` CLI |
 | Remote sync | `internal/gitsync` — fetch loop, push/pull, offline outbox |
-| Team remotes (planned) | GitLab API behind a host interface |
+| Team host | `internal/host` + API-only `internal/hostserver` (self-hosted; no project webview) |
 
-Data lives under `%APPDATA%\Strata` on Windows (or `~/.strata` on macOS/Linux): `strata.db`, `objects/`, `config.json`, `strata.pid`, `strata.log`. Snapshots stay on each machine; Git is the source of truth for commits once integration lands.
+Data lives under `%APPDATA%\Strata` on Windows (or `~/.strata` on macOS/Linux): `strata.db`, `objects/`, `config.json`, `strata.pid`, `strata.log`, and `host/` for a local Strata host. Snapshots stay on each machine; Git is the source of truth for commits once a host remote is linked. Host tokens go in the OS keychain.
 
 ## File-type plug-ins
 
@@ -89,6 +89,18 @@ go run ./cmd/strata link path\to\a.md path\to\b.go "related"
 go run ./cmd/strata graph
 ```
 
+### Local Strata host (API only)
+
+```bash
+go run ./cmd/strata host serve
+go run ./cmd/strata host register http://127.0.0.1:7420 ada secret
+go run ./cmd/strata host login http://127.0.0.1:7420 ada secret
+go run ./cmd/strata host whoami
+go run ./cmd/strata host create "Demo"
+go run ./cmd/strata host projects
+go run ./cmd/strata host clone demo
+```
+
 ### Desktop GUI (Wails)
 
 ```bash
@@ -97,7 +109,7 @@ wails dev          # development
 wails build        # produces build/bin/strata-gui.exe
 ```
 
-The GUI uses the same `api.Client` as the CLI: Files / Stats / Graph, history timeline, side-by-side or inline text diffs, image modes (2-up, swipe, onion skin, difference), and a reserved Assistant panel. Dark theme by default.
+The GUI uses the same `api.Client` as the CLI: Files / Stats / Graph / Team, history timeline, side-by-side or inline text diffs, image modes (2-up, swipe, onion skin, difference), and a reserved Assistant panel. Dark theme by default.
 
 While the window is open it runs its own watcher (stop the daemon first if you use `strata start`).
 
@@ -105,9 +117,9 @@ UI mockups: `docs/mockups/`.
 
 ## Status
 
-**Built:** … → local Git client (M18) → **remote sync / offline outbox (M19)** via `gitsync` (background fetch, ahead/behind, push/pull with merge|rebase, connectivity from failed requests + backoff, SQLite outbox replay, sync status in GUI/CLI).
+**Built:** … → remote sync / offline outbox (M19) → **host sign-in & projects (M20)** via a Strata-owned API-only host (`host` interface, local `hostserver`, OS keychain tokens, Team screen + CLI).
 
-**Next (design doc):** GitLab sign-in (M20).
+**Next:** merge requests & comments in-app (M21), then conflict resolution (M22) and Strata-owned actions/CI (M23) — still no project web UI.
 
 **Note:** Strata-local SQLite branches exist from an earlier experiment. The current design treats Git as the only branch model; that local branch UI will be retired as Git integration lands.
 

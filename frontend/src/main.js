@@ -27,6 +27,12 @@ import {
   GitFetchRemote,
   GitPullRemote,
   GitPushRemote,
+  GetHostAccount,
+  HostSignIn,
+  HostSignOut,
+  ListHostProjects,
+  HostCreateProject,
+  HostCloneProject,
 } from "../wailsjs/go/main/App.js";
 import { EventsOn } from "../wailsjs/runtime/runtime.js";
 import { laneOf, versionsOnBranch, versionVisibleOnBranch } from "./branches.js";
@@ -56,6 +62,7 @@ const emptyStateEl = $("empty-state");
 const workspaceEl = $("workspace");
 const statsPanelEl = $("stats-panel");
 const graphPanelEl = $("graph-panel");
+const teamPanelEl = $("team-panel");
 const selectedNameEl = $("selected-name");
 const selectedPathEl = $("selected-path");
 const selectedBranchPillEl = $("selected-branch-pill");
@@ -96,7 +103,7 @@ let fromVersion = null;
 let activeView = "diff"; // diff | content
 let diffMode = "side"; // inline | side (text)
 let imageDiffMode = "side"; // swipe | side | onion | diff
-let appMode = "files"; // files | stats | graph
+let appMode = "files"; // files | stats | graph | team
 let showAllBranches = true;
 let searchQuery = "";
 let currentDiff = null;
@@ -233,12 +240,15 @@ function setAppMode(mode) {
   $("nav-files").classList.toggle("active", mode === "files");
   $("nav-stats").classList.toggle("active", mode === "stats");
   $("nav-graph").classList.toggle("active", mode === "graph");
+  $("nav-team").classList.toggle("active", mode === "team");
   shellEl.classList.toggle("wide-main", mode !== "files");
   statsPanelEl.classList.toggle("hidden", mode !== "stats");
   graphPanelEl.classList.toggle("hidden", mode !== "graph");
+  teamPanelEl.classList.toggle("hidden", mode !== "team");
   updateMainVisibility();
   if (mode === "stats") loadDashboard();
   if (mode === "graph") loadGraph();
+  if (mode === "team") refreshHostTeam();
 }
 
 function updateMainVisibility() {
@@ -1784,6 +1794,97 @@ async function confirmLink() {
 $("nav-files").addEventListener("click", () => setAppMode("files"));
 $("nav-stats").addEventListener("click", () => setAppMode("stats"));
 $("nav-graph").addEventListener("click", () => setAppMode("graph"));
+$("nav-team").addEventListener("click", () => setAppMode("team"));
+
+async function refreshHostTeam() {
+  const pill = $("host-account-pill");
+  const signin = $("host-signin");
+  const projectsWrap = $("host-projects-wrap");
+  const signoutBtn = $("host-signout-btn");
+  try {
+    const acct = await GetHostAccount();
+    if (!acct.signedIn) {
+      pill.textContent = "Signed out";
+      signin.classList.remove("hidden");
+      projectsWrap.classList.add("hidden");
+      signoutBtn.disabled = true;
+      return;
+    }
+    pill.textContent = acct.displayName || acct.username;
+    signin.classList.add("hidden");
+    projectsWrap.classList.remove("hidden");
+    signoutBtn.disabled = false;
+    const list = (await ListHostProjects().catch(() => [])) || [];
+    const ul = $("host-project-list");
+    if (!list.length) {
+      ul.innerHTML = `<li class="history-empty">No projects yet — create one to get a Git remote.</li>`;
+      return;
+    }
+    ul.innerHTML = list
+      .map(
+        (p) => `<li class="host-project">
+          <div>
+            <strong>${escapeHtml(p.name)}</strong>
+            <span class="host-slug">${escapeHtml(p.slug)}</span>
+            <p class="file-path">${escapeHtml(p.cloneUrl || "")}</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" data-clone="${escapeHtml(p.slug)}">Clone…</button>
+        </li>`
+      )
+      .join("");
+    ul.querySelectorAll("[data-clone]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const slug = btn.getAttribute("data-clone");
+        const dest = window.prompt("Clone into folder", slug);
+        if (!dest) return;
+        try {
+          const path = await HostCloneProject(slug, dest);
+          showToast(`Cloned to ${path}`);
+        } catch (err) {
+          showToast(String(err));
+        }
+      });
+    });
+  } catch (err) {
+    pill.textContent = "Signed out";
+    showToast(String(err));
+  }
+}
+
+$("host-signin-btn").addEventListener("click", async () => {
+  try {
+    await HostSignIn($("host-url").value.trim(), $("host-user").value.trim(), $("host-pass").value);
+    $("host-pass").value = "";
+    showToast("Signed in");
+    await refreshHostTeam();
+  } catch (err) {
+    showToast(String(err));
+  }
+});
+
+$("host-signout-btn").addEventListener("click", async () => {
+  try {
+    await HostSignOut();
+    showToast("Signed out");
+    await refreshHostTeam();
+  } catch (err) {
+    showToast(String(err));
+  }
+});
+
+$("host-refresh-btn").addEventListener("click", () => refreshHostTeam());
+
+$("host-create-btn").addEventListener("click", async () => {
+  const name = window.prompt("Project name");
+  if (!name) return;
+  try {
+    const p = await HostCreateProject(name, "");
+    showToast(`Created ${p.slug}`);
+    await refreshHostTeam();
+  } catch (err) {
+    showToast(String(err));
+  }
+});
 $("refresh-stats").addEventListener("click", loadDashboard);
 $("link-files-btn").addEventListener("click", () => openLinkModal(graphSelectedPath));
 $("link-cancel").addEventListener("click", closeLinkModal);

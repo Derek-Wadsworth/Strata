@@ -4,15 +4,19 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"text/tabwriter"
 	"time"
 
 	"github.com/Derek-Wadsworth/Strata/internal/api"
+	"github.com/Derek-Wadsworth/Strata/internal/appdata"
 	"github.com/Derek-Wadsworth/Strata/internal/diff"
+	"github.com/Derek-Wadsworth/Strata/internal/hostserver"
 	"github.com/Derek-Wadsworth/Strata/internal/tracker"
 )
 
@@ -137,6 +141,8 @@ func run(args []string) error {
 		})
 	case "daemon":
 		return runDaemon()
+	case "host":
+		return runHost(args[1:])
 	case "history":
 		if len(args) != 2 {
 			return fmt.Errorf("usage: strata history <file>")
@@ -678,6 +684,152 @@ func runGit(args []string) error {
 	default:
 		return fmt.Errorf("unknown git command %q\nusage: strata git status|link|branch|checkout|commit|fetch|push|pull|sync-status ...", args[0])
 	}
+}
+
+func runHost(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: strata host serve|register|login|logout|whoami|projects|create|clone ...")
+	}
+	switch args[0] {
+	case "serve":
+		addr := "127.0.0.1:7420"
+		if len(args) >= 2 {
+			addr = args[1]
+		}
+		base, err := appdata.EnsureDir()
+		if err != nil {
+			return err
+		}
+		dataDir := appdata.HostDataDir(base)
+		srv, err := hostserver.New(hostserver.Options{Addr: addr, DataDir: dataDir})
+		if err != nil {
+			return err
+		}
+		fmt.Printf("strata host listening on %s (API only — no project web UI)\ndata: %s\n", addr, dataDir)
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		errCh := make(chan error, 1)
+		go func() { errCh <- srv.ListenAndServe() }()
+		select {
+		case <-srv.Ready():
+			fmt.Printf("ready at %s\n", srv.BaseURL())
+		case err := <-errCh:
+			return err
+		case <-ctx.Done():
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			_ = srv.Shutdown(shutdownCtx)
+			fmt.Println("host stopped")
+			return nil
+		case err := <-errCh:
+			return err
+		}
+	case "register":
+		if len(args) < 4 {
+			return fmt.Errorf("usage: strata host register <base-url> <username> <password>")
+		}
+		baseURL, user, pass := args[1], args[2], args[3]
+		body := fmt.Sprintf(`{"username":%q,"password":%q,"displayName":%q}`, user, pass, user)
+		res, err := httpPostJSON(baseURL+"/v1/auth/register", body)
+		if err != nil {
+			return err
+		}
+		defer res.Body.Close()
+		if res.StatusCode >= 300 {
+			return fmt.Errorf("register failed: %s", res.Status)
+		}
+		fmt.Printf("registered %s — now: strata host login %s %s <password>\n", user, baseURL, user)
+		return nil
+	case "login":
+		if len(args) < 4 {
+			return fmt.Errorf("usage: strata host login <base-url> <username> <password>")
+		}
+		return withClient(nil, func(c *api.Client) error {
+			sess, err := c.HostSignIn(context.Background(), args[1], args[2], args[3])
+			if err != nil {
+				return err
+			}
+			fmt.Printf("signed in as %s @ %s\n", sess.User.Username, sess.BaseURL)
+			return nil
+		})
+	case "logout":
+		return withClient(nil, func(c *api.Client) error {
+			if err := c.HostSignOut(); err != nil {
+				return err
+			}
+			fmt.Println("signed out")
+			return nil
+		})
+	case "whoami":
+		return withClient(nil, func(c *api.Client) error {
+			sess, err := c.HostSession(context.Background())
+			if err != nil {
+				return err
+			}
+			fmt.Printf("%s (%s)\n%s\n", sess.User.DisplayName, sess.User.Username, sess.BaseURL)
+			return nil
+		})
+	case "projects":
+		return withClient(nil, func(c *api.Client) error {
+			list, err := c.HostListProjects(context.Background())
+			if err != nil {
+				return err
+			}
+			if len(list) == 0 {
+				fmt.Println("no projects")
+				return nil
+			}
+			w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+			fmt.Fprintln(w, "SLUG\tNAME\tCLONE")
+			for _, p := range list {
+				fmt.Fprintf(w, "%s\t%s\t%s\n", p.Slug, p.Name, p.CloneURL)
+			}
+			return w.Flush()
+		})
+	case "create":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: strata host create <name> [description]")
+		}
+		name := args[1]
+		desc := ""
+		if len(args) >= 3 {
+			desc = args[2]
+		}
+		return withClient(nil, func(c *api.Client) error {
+			p, err := c.HostCreateProject(context.Background(), name, desc)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("created %s\nclone: %s\n", p.Slug, p.CloneURL)
+			return nil
+		})
+	case "clone":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: strata host clone <slug-or-id> [dest-dir]")
+		}
+		dest := ""
+		if len(args) >= 3 {
+			dest = args[2]
+		}
+		return withClient(nil, func(c *api.Client) error {
+			path, err := c.HostCloneProject(context.Background(), args[1], dest)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("cloned to %s\n", path)
+			return nil
+		})
+	default:
+		return fmt.Errorf("unknown host command %q", args[0])
+	}
+}
+
+func httpPostJSON(url, body string) (*http.Response, error) {
+	return http.Post(url, "application/json", strings.NewReader(body))
 }
 
 func withClient(log *slog.Logger, fn func(*api.Client) error) error {

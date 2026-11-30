@@ -38,6 +38,10 @@ export function GetGraph() {
   return window['go']['main']['App']['GetGraph']();
 }
 
+export function GetHostAccount() {
+  return window['go']['main']['App']['GetHostAccount']();
+}
+
 export function GetSyncStatus() {
   return window['go']['main']['App']['GetSyncStatus']();
 }
@@ -74,6 +78,22 @@ export function History(arg1) {
   return window['go']['main']['App']['History'](arg1);
 }
 
+export function HostCloneProject(arg1, arg2) {
+  return window['go']['main']['App']['HostCloneProject'](arg1, arg2);
+}
+
+export function HostCreateProject(arg1, arg2) {
+  return window['go']['main']['App']['HostCreateProject'](arg1, arg2);
+}
+
+export function HostSignIn(arg1, arg2, arg3) {
+  return window['go']['main']['App']['HostSignIn'](arg1, arg2, arg3);
+}
+
+export function HostSignOut() {
+  return window['go']['main']['App']['HostSignOut']();
+}
+
 export function LinkFiles(arg1, arg2, arg3) {
   return window['go']['main']['App']['LinkFiles'](arg1, arg2, arg3);
 }
@@ -92,6 +112,10 @@ export function ListFiles() {
 
 export function ListGitBranches(arg1) {
   return window['go']['main']['App']['ListGitBranches'](arg1);
+}
+
+export function ListHostProjects() {
+  return window['go']['main']['App']['ListHostProjects']();
 }
 
 export function PreviewVersion(arg1, arg2) {

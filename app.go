@@ -11,6 +11,7 @@ import (
 	"github.com/Derek-Wadsworth/Strata/internal/diff"
 	"github.com/Derek-Wadsworth/Strata/internal/gitx"
 	"github.com/Derek-Wadsworth/Strata/internal/graph"
+	"github.com/Derek-Wadsworth/Strata/internal/host"
 	"github.com/Derek-Wadsworth/Strata/internal/imagediff"
 	"github.com/Derek-Wadsworth/Strata/internal/media"
 	"github.com/Derek-Wadsworth/Strata/internal/stats"
@@ -627,3 +628,133 @@ func (a *App) GitPullRemote(path, mode string) (api.GitPullResult, error) {
 	}
 	return a.client.GitPull(ctx, path, mode)
 }
+
+// HostAccountInfo is the signed-in host user for the GUI.
+type HostAccountInfo struct {
+	SignedIn    bool   `json:"signedIn"`
+	Username    string `json:"username"`
+	DisplayName string `json:"displayName"`
+	BaseURL     string `json:"baseUrl"`
+	Error       string `json:"error"`
+}
+
+// GetHostAccount returns the current host session (if any).
+func (a *App) GetHostAccount() (HostAccountInfo, error) {
+	if a.client == nil {
+		return HostAccountInfo{}, fmt.Errorf("app not ready")
+	}
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	sess, err := a.client.HostSession(ctx)
+	if err != nil {
+		return HostAccountInfo{SignedIn: false, Error: err.Error()}, nil
+	}
+	return HostAccountInfo{
+		SignedIn:    true,
+		Username:    sess.User.Username,
+		DisplayName: sess.User.DisplayName,
+		BaseURL:     sess.BaseURL,
+	}, nil
+}
+
+// HostSignIn signs in to a Strata host and stores the token in the OS keychain.
+func (a *App) HostSignIn(baseURL, username, password string) (HostAccountInfo, error) {
+	if a.client == nil {
+		return HostAccountInfo{}, fmt.Errorf("app not ready")
+	}
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	sess, err := a.client.HostSignIn(ctx, baseURL, username, password)
+	if err != nil {
+		return HostAccountInfo{}, err
+	}
+	return HostAccountInfo{
+		SignedIn:    true,
+		Username:    sess.User.Username,
+		DisplayName: sess.User.DisplayName,
+		BaseURL:     sess.BaseURL,
+	}, nil
+}
+
+// HostSignOut clears the saved host session.
+func (a *App) HostSignOut() error {
+	if a.client == nil {
+		return fmt.Errorf("app not ready")
+	}
+	return a.client.HostSignOut()
+}
+
+// HostProjectInfo is one hosted project for the GUI.
+type HostProjectInfo struct {
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Slug          string `json:"slug"`
+	Description   string `json:"description"`
+	CloneURL      string `json:"cloneUrl"`
+	DefaultBranch string `json:"defaultBranch"`
+}
+
+// ListHostProjects returns projects for the signed-in host user.
+func (a *App) ListHostProjects() ([]HostProjectInfo, error) {
+	if a.client == nil {
+		return nil, fmt.Errorf("app not ready")
+	}
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	list, err := a.client.HostListProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]HostProjectInfo, 0, len(list))
+	for _, p := range list {
+		out = append(out, HostProjectInfo{
+			ID:            p.ID,
+			Name:          p.Name,
+			Slug:          p.Slug,
+			Description:   p.Description,
+			CloneURL:      p.CloneURL,
+			DefaultBranch: p.DefaultBranch,
+		})
+	}
+	return out, nil
+}
+
+// HostCreateProject creates a project on the signed-in host.
+func (a *App) HostCreateProject(name, description string) (HostProjectInfo, error) {
+	if a.client == nil {
+		return HostProjectInfo{}, fmt.Errorf("app not ready")
+	}
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	p, err := a.client.HostCreateProject(ctx, name, description)
+	if err != nil {
+		return HostProjectInfo{}, err
+	}
+	return HostProjectInfo{
+		ID: p.ID, Name: p.Name, Slug: p.Slug, Description: p.Description,
+		CloneURL: p.CloneURL, DefaultBranch: p.DefaultBranch,
+	}, nil
+}
+
+// HostCloneProject clones a host project into destDir.
+func (a *App) HostCloneProject(idOrSlug, destDir string) (string, error) {
+	if a.client == nil {
+		return "", fmt.Errorf("app not ready")
+	}
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return a.client.HostCloneProject(ctx, idOrSlug, destDir)
+}
+
+// Ensure host package is linked for bindings.
+var _ = host.KindStrata

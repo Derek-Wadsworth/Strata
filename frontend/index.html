@@ -26,6 +26,7 @@
             <button type="button" class="seg-btn active" id="nav-files">Files</button>
             <button type="button" class="seg-btn" id="nav-stats">Stats</button>
             <button type="button" class="seg-btn" id="nav-graph">Graph</button>
+            <button type="button" class="seg-btn" id="nav-team">Team</button>
           </div>
 
           <div class="sidebar-actions">
@@ -196,6 +197,44 @@
                 <ul id="graph-neighbors" class="graph-neighbors"></ul>
               </aside>
               <div class="graph-card" id="graph-view"></div>
+            </div>
+          </section>
+
+          <section class="team-panel hidden" id="team-panel">
+            <div class="file-head row">
+              <div>
+                <div class="file-title">
+                  <h2>Team host</h2>
+                  <span class="pill" id="host-account-pill">Signed out</span>
+                </div>
+                <p class="file-path">
+                  Projects live on your Strata host. There is no web viewer — open them only in this app.
+                </p>
+              </div>
+              <button type="button" class="btn btn-secondary" id="host-signout-btn">Sign out</button>
+            </div>
+            <div class="team-layout" id="host-signin">
+              <label class="field">
+                Host URL
+                <input id="host-url" type="text" value="http://127.0.0.1:7420" autocomplete="off" />
+              </label>
+              <label class="field">
+                Username
+                <input id="host-user" type="text" autocomplete="username" />
+              </label>
+              <label class="field">
+                Password
+                <input id="host-pass" type="password" autocomplete="current-password" />
+              </label>
+              <button type="button" class="btn btn-primary" id="host-signin-btn">Sign in</button>
+              <p class="team-hint">Start a local host with <code>strata host serve</code>, then register with <code>strata host register</code>.</p>
+            </div>
+            <div class="team-layout hidden" id="host-projects-wrap">
+              <div class="team-toolbar">
+                <button type="button" class="btn btn-primary" id="host-create-btn">New project</button>
+                <button type="button" class="btn btn-secondary" id="host-refresh-btn">Refresh</button>
+              </div>
+              <ul id="host-project-list" class="host-project-list"></ul>
             </div>
           </section>
         </div>

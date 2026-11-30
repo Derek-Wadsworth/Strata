@@ -6,14 +6,18 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Derek-Wadsworth/Strata/internal/appdata"
 	"github.com/Derek-Wadsworth/Strata/internal/config"
+	"github.com/Derek-Wadsworth/Strata/internal/credstore"
 	"github.com/Derek-Wadsworth/Strata/internal/daemon"
 	"github.com/Derek-Wadsworth/Strata/internal/db"
 	"github.com/Derek-Wadsworth/Strata/internal/gitsync"
 	"github.com/Derek-Wadsworth/Strata/internal/gitx"
 	"github.com/Derek-Wadsworth/Strata/internal/graph"
+	"github.com/Derek-Wadsworth/Strata/internal/host"
+	"github.com/Derek-Wadsworth/Strata/internal/host/strata"
 	"github.com/Derek-Wadsworth/Strata/internal/imagediff"
 	"github.com/Derek-Wadsworth/Strata/internal/stats"
 	"github.com/Derek-Wadsworth/Strata/internal/store"
@@ -29,6 +33,7 @@ type Client struct {
 	database *db.DB
 	tracker  *tracker.Tracker
 	syncer   *gitsync.Service
+	account  *host.Account
 	log      *slog.Logger
 }
 
@@ -79,8 +84,22 @@ func Open(log *slog.Logger) (*Client, error) {
 				_ = tr.TagGitCause(root, db.CauseGitPull)
 			},
 		}),
-		log: log,
+		account: host.NewAccount(credstore.NewKeyring(), defaultHostFactory),
+		log:     log,
 	}, nil
+}
+
+func defaultHostFactory(kind host.ProviderKind, baseURL string) (host.Provider, error) {
+	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if baseURL == "" {
+		return nil, fmt.Errorf("host base URL required")
+	}
+	switch kind {
+	case host.KindStrata, "":
+		return strata.New(baseURL), nil
+	default:
+		return nil, fmt.Errorf("unknown host provider %q", kind)
+	}
 }
 
 // Close releases database resources.
@@ -234,6 +253,74 @@ func (c *Client) GitPull(ctx context.Context, path, mode string) (GitPullResult,
 	}
 	return GitPullResult{Queued: queued, Root: root, Mode: string(pm)}, nil
 }
+
+// HostSignIn authenticates against a Strata host and stores the token in the OS keychain.
+func (c *Client) HostSignIn(ctx context.Context, baseURL, username, password string) (host.Session, error) {
+	return c.account.SignIn(ctx, host.KindStrata, baseURL, host.Credentials{
+		Username: username,
+		Password: password,
+	})
+}
+
+// HostSignInToken stores an existing host token.
+func (c *Client) HostSignInToken(ctx context.Context, baseURL, token string) (host.Session, error) {
+	return c.account.SignIn(ctx, host.KindStrata, baseURL, host.Credentials{Token: token})
+}
+
+// HostSignOut clears the saved host session.
+func (c *Client) HostSignOut() error {
+	return c.account.SignOut()
+}
+
+// HostSession returns the current validated host session.
+func (c *Client) HostSession(ctx context.Context) (host.Session, error) {
+	return c.account.Current(ctx)
+}
+
+// HostListProjects lists projects for the signed-in user.
+func (c *Client) HostListProjects(ctx context.Context) ([]host.Project, error) {
+	p, token, err := c.account.Provider()
+	if err != nil {
+		return nil, err
+	}
+	return p.ListProjects(ctx, token)
+}
+
+// HostCreateProject creates a project on the signed-in host.
+func (c *Client) HostCreateProject(ctx context.Context, name, description string) (host.Project, error) {
+	p, token, err := c.account.Provider()
+	if err != nil {
+		return host.Project{}, err
+	}
+	return p.CreateProject(ctx, token, name, description)
+}
+
+// HostCloneProject clones a host project into destDir and links the Git repo.
+func (c *Client) HostCloneProject(ctx context.Context, idOrSlug, destDir string) (string, error) {
+	p, token, err := c.account.Provider()
+	if err != nil {
+		return "", err
+	}
+	proj, err := p.GetProject(ctx, token, idOrSlug)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(destDir) == "" {
+		destDir = proj.Slug
+	}
+	abs, err := filepath.Abs(destDir)
+	if err != nil {
+		return "", err
+	}
+	if err := gitx.Clone(proj.CloneURL, abs); err != nil {
+		return "", err
+	}
+	if _, err := c.LinkGitRepo(abs); err != nil {
+		return abs, err
+	}
+	return abs, nil
+}
+
 
 // Preview returns file-type metadata for a version.
 func (c *Client) Preview(path string, versionNum int) (tracker.PreviewResult, error) {

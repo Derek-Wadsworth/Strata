@@ -25,6 +25,8 @@ export function GetGitStatus(arg1:string):Promise<main.GitStatusInfo>;
 
 export function GetGraph():Promise<graph.Graph>;
 
+export function GetHostAccount():Promise<main.HostAccountInfo>;
+
 export function GetSyncStatus():Promise<main.SyncStatusInfo>;
 
 export function GetVersionMedia(arg1:string,arg2:number):Promise<main.MediaInfo>;
@@ -43,6 +45,14 @@ export function GitPushRemote(arg1:string):Promise<api.GitPushResult>;
 
 export function History(arg1:string):Promise<Array<main.VersionInfo>>;
 
+export function HostCloneProject(arg1:string,arg2:string):Promise<string>;
+
+export function HostCreateProject(arg1:string,arg2:string):Promise<main.HostProjectInfo>;
+
+export function HostSignIn(arg1:string,arg2:string,arg3:string):Promise<main.HostAccountInfo>;
+
+export function HostSignOut():Promise<void>;
+
 export function LinkFiles(arg1:string,arg2:string,arg3:string):Promise<graph.Edge>;
 
 export function LinkGitRepo(arg1:string):Promise<string>;
@@ -52,6 +62,8 @@ export function ListBranches(arg1:string):Promise<Array<main.BranchInfo>>;
 export function ListFiles():Promise<Array<main.FileInfo>>;
 
 export function ListGitBranches(arg1:string):Promise<Array<string>>;
+
+export function ListHostProjects():Promise<Array<main.HostProjectInfo>>;
 
 export function PreviewVersion(arg1:string,arg2:number):Promise<main.PreviewInfo>;
 

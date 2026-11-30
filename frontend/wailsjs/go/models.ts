@@ -400,6 +400,48 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class HostAccountInfo {
+	    signedIn: boolean;
+	    username: string;
+	    displayName: string;
+	    baseUrl: string;
+	    error: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HostAccountInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.signedIn = source["signedIn"];
+	        this.username = source["username"];
+	        this.displayName = source["displayName"];
+	        this.baseUrl = source["baseUrl"];
+	        this.error = source["error"];
+	    }
+	}
+	export class HostProjectInfo {
+	    id: string;
+	    name: string;
+	    slug: string;
+	    description: string;
+	    cloneUrl: string;
+	    defaultBranch: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HostProjectInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.slug = source["slug"];
+	        this.description = source["description"];
+	        this.cloneUrl = source["cloneUrl"];
+	        this.defaultBranch = source["defaultBranch"];
+	    }
+	}
 	export class MediaInfo {
 	    path: string;
 	    version: number;
