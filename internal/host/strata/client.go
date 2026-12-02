@@ -15,11 +15,11 @@ import (
 	"github.com/Derek-Wadsworth/Strata/internal/host"
 )
 
-// Client talks to a Strata host at BaseURL (e.g. http://127.0.0.1:7420).
+// Client talks to a Strata host at Base (e.g. http://127.0.0.1:7420).
 type Client struct {
-	Base   string
-	HTTP   *http.Client
-	kind   host.ProviderKind
+	Base string
+	HTTP *http.Client
+	kind host.ProviderKind
 }
 
 // New returns a client for baseURL (trailing slash optional).
@@ -91,19 +91,113 @@ func (c *Client) CreateProject(ctx context.Context, token, name, description str
 }
 
 func (c *Client) GetProject(ctx context.Context, token, idOrSlug string) (host.Project, error) {
-	path := "/v1/projects/" + url.PathEscape(idOrSlug)
 	var p host.Project
-	if err := c.do(ctx, http.MethodGet, path, token, nil, &p); err != nil {
+	if err := c.do(ctx, http.MethodGet, projectPath(idOrSlug), token, nil, &p); err != nil {
 		return host.Project{}, err
 	}
 	return p, nil
 }
 
+func (c *Client) AddMember(ctx context.Context, token, project, username string) error {
+	body, _ := json.Marshal(map[string]string{"username": username})
+	return c.do(ctx, http.MethodPost, projectPath(project)+"/members", token, body, nil)
+}
+
+func (c *Client) ListMergeRequests(ctx context.Context, token, project string) ([]host.MergeRequest, error) {
+	var out struct {
+		MergeRequests []host.MergeRequest `json:"mergeRequests"`
+	}
+	if err := c.do(ctx, http.MethodGet, projectPath(project)+"/mrs", token, nil, &out); err != nil {
+		return nil, err
+	}
+	if out.MergeRequests == nil {
+		return []host.MergeRequest{}, nil
+	}
+	return out.MergeRequests, nil
+}
+
+func (c *Client) CreateMergeRequest(ctx context.Context, token, project string, in host.MRInput) (host.MergeRequest, error) {
+	body, _ := json.Marshal(map[string]string{
+		"source":      in.Source,
+		"target":      in.Target,
+		"title":       in.Title,
+		"description": in.Description,
+	})
+	var mr host.MergeRequest
+	if err := c.do(ctx, http.MethodPost, projectPath(project)+"/mrs", token, body, &mr); err != nil {
+		return host.MergeRequest{}, err
+	}
+	return mr, nil
+}
+
+func (c *Client) GetMergeRequest(ctx context.Context, token, project string, number int) (host.MergeRequest, error) {
+	var mr host.MergeRequest
+	if err := c.do(ctx, http.MethodGet, mrPath(project, number), token, nil, &mr); err != nil {
+		return host.MergeRequest{}, err
+	}
+	return mr, nil
+}
+
+func (c *Client) MergeRequestDiff(ctx context.Context, token, project string, number int) (string, error) {
+	var raw []byte
+	if err := c.do(ctx, http.MethodGet, mrPath(project, number)+"/diff", token, nil, &raw); err != nil {
+		return "", err
+	}
+	return string(raw), nil
+}
+
+func (c *Client) MergeMergeRequest(ctx context.Context, token, project string, number int) (host.MergeRequest, error) {
+	var mr host.MergeRequest
+	if err := c.do(ctx, http.MethodPost, mrPath(project, number)+"/merge", token, []byte("{}"), &mr); err != nil {
+		return host.MergeRequest{}, err
+	}
+	return mr, nil
+}
+
+func (c *Client) ListMRComments(ctx context.Context, token, project string, number int) ([]host.MRComment, error) {
+	var out struct {
+		Comments []host.MRComment `json:"comments"`
+	}
+	if err := c.do(ctx, http.MethodGet, mrPath(project, number)+"/comments", token, nil, &out); err != nil {
+		return nil, err
+	}
+	if out.Comments == nil {
+		return []host.MRComment{}, nil
+	}
+	return out.Comments, nil
+}
+
+func (c *Client) AddMRComment(ctx context.Context, token, project string, number int, clientID, body string) (host.MRComment, error) {
+	payload, _ := json.Marshal(map[string]string{
+		"clientId": clientID,
+		"body":     body,
+	})
+	var cm host.MRComment
+	if err := c.do(ctx, http.MethodPost, mrPath(project, number)+"/comments", token, payload, &cm); err != nil {
+		return host.MRComment{}, err
+	}
+	return cm, nil
+}
+
+func projectPath(idOrSlug string) string {
+	return "/v1/projects/" + url.PathEscape(idOrSlug)
+}
+
+func mrPath(project string, number int) string {
+	return fmt.Sprintf("%s/mrs/%d", projectPath(project), number)
+}
+
+// do performs a request. dest may be nil, a pointer to a JSON-decodable value,
+// or *[]byte to receive the raw body (used for diffs).
 func (c *Client) do(ctx context.Context, method, path, token string, body []byte, dest any) error {
 	if c.Base == "" {
 		return fmt.Errorf("host base URL required")
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.Base+path, bytesReader(body))
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.Base+path, reader)
 	if err != nil {
 		return err
 	}
@@ -122,34 +216,55 @@ func (c *Client) do(ctx context.Context, method, path, token string, body []byte
 	if err != nil {
 		return err
 	}
-	if res.StatusCode == http.StatusUnauthorized {
-		return host.ErrUnauthorized
-	}
-	if res.StatusCode == http.StatusNotFound {
-		return host.ErrNotFound
-	}
-	if res.StatusCode == http.StatusConflict {
-		return host.ErrAlreadyExists
-	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		msg := strings.TrimSpace(string(data))
-		if msg == "" {
-			msg = res.Status
-		}
-		return fmt.Errorf("host %s %s: %s", method, path, msg)
+		return statusError(res.StatusCode, method, path, data)
 	}
-	if dest == nil || len(data) == 0 {
+	switch d := dest.(type) {
+	case nil:
+		return nil
+	case *[]byte:
+		*d = data
+		return nil
+	default:
+		if len(data) == 0 {
+			return nil
+		}
+		if err := json.Unmarshal(data, dest); err != nil {
+			return fmt.Errorf("decode host response: %w", err)
+		}
 		return nil
 	}
-	if err := json.Unmarshal(data, dest); err != nil {
-		return fmt.Errorf("decode host response: %w", err)
-	}
-	return nil
 }
 
-func bytesReader(b []byte) io.Reader {
-	if b == nil {
-		return nil
+// statusError maps HTTP failures onto host sentinel errors.
+func statusError(status int, method, path string, data []byte) error {
+	var apiErr struct {
+		Error string `json:"error"`
+		Code  string `json:"code"`
 	}
-	return bytes.NewReader(b)
+	_ = json.Unmarshal(data, &apiErr)
+	switch status {
+	case http.StatusUnauthorized:
+		return host.ErrUnauthorized
+	case http.StatusForbidden:
+		return host.ErrForbidden
+	case http.StatusNotFound:
+		return host.ErrNotFound
+	case http.StatusConflict:
+		switch apiErr.Code {
+		case "merge_conflict":
+			return host.ErrMergeConflict
+		case "mr_closed":
+			return host.ErrMRClosed
+		}
+		return host.ErrAlreadyExists
+	}
+	msg := apiErr.Error
+	if msg == "" {
+		msg = strings.TrimSpace(string(data))
+	}
+	if msg == "" {
+		msg = http.StatusText(status)
+	}
+	return fmt.Errorf("host %s %s: %s", method, path, msg)
 }

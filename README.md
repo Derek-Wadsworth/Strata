@@ -99,7 +99,17 @@ go run ./cmd/strata host whoami
 go run ./cmd/strata host create "Demo"
 go run ./cmd/strata host projects
 go run ./cmd/strata host clone demo
+
+# merge requests (M21): branches must already be pushed to the host
+go run ./cmd/strata host member add demo bob
+go run ./cmd/strata host mr create demo feature main "Add greeting"
+go run ./cmd/strata host mr list demo
+go run ./cmd/strata host mr diff demo 1
+go run ./cmd/strata host mr comment demo 1 "Looks good"
+go run ./cmd/strata host mr merge demo 1
 ```
+
+Merge requests merge on the host with fast-forward or a merge commit. If the branches conflict, the merge is refused and the target branch is left unchanged; conflict resolution comes in M22. Comments made while offline are queued in the local outbox with a client ID, so retries never post twice. They are sent the next time the Strata app runs online.
 
 ### Desktop GUI (Wails)
 
@@ -117,9 +127,9 @@ UI mockups: `docs/mockups/`.
 
 ## Status
 
-**Built:** … → remote sync / offline outbox (M19) → **host sign-in & projects (M20)** via a Strata-owned API-only host (`host` interface, local `hostserver`, OS keychain tokens, Team screen + CLI).
+**Built:** … → remote sync / offline outbox (M19) → host sign-in & projects (M20) via a Strata-owned API-only host (`host` interface, local `hostserver`, OS keychain tokens, Team screen + CLI) → **merge requests & comments (M21)**: list, create, colored diff, comments, and merge in the Team tab and CLI, with offline comment queuing and a cached MR list. Merges are fast-forward or merge commit; squash is not built yet.
 
-**Next:** merge requests & comments in-app (M21), then conflict resolution (M22) and Strata-owned actions/CI (M23) — still no project web UI.
+**Next:** conflict resolution (M22), then Strata-owned actions/CI (M23) — still no project web UI.
 
 **Note:** Strata-local SQLite branches exist from an earlier experiment. The current design treats Git as the only branch model; that local branch UI will be retired as Git integration lands.
 

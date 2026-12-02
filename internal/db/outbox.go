@@ -8,8 +8,9 @@ import (
 
 // Outbox kinds (extend later for MR/comments).
 const (
-	OutboxPush = "git-push"
-	OutboxPull = "git-pull"
+	OutboxPush          = "git-push"
+	OutboxPull          = "git-pull"
+	OutboxHostMRComment = "host-mr-comment"
 )
 
 // OutboxItem is a queued network action.

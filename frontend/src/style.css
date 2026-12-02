@@ -870,6 +870,161 @@ textarea {
   color: var(--ink-faint);
 }
 
+.host-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+/* Merge requests (Team tab) */
+.mr-view {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 860px;
+}
+
+.mr-view.hidden {
+  display: none;
+}
+
+.mr-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.mr-item {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.mr-item:hover .mr-item-main strong {
+  color: var(--blue);
+}
+
+.mr-item-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mr-number {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.mr-badge {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--ink-soft);
+  text-transform: lowercase;
+}
+
+.mr-open,
+.mr-ok {
+  color: var(--green);
+  border-color: var(--green);
+}
+
+.mr-merged {
+  color: var(--purple);
+  border-color: var(--purple-border);
+}
+
+.mr-closed,
+.mr-conflict {
+  color: var(--red);
+  border-color: var(--red);
+}
+
+.mr-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mr-desc {
+  margin: 0;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+}
+
+.mr-section {
+  margin: 12px 0 4px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.mr-diff {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  background: var(--bg-diff);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  max-height: 420px;
+  overflow: auto;
+  padding: 6px 0;
+}
+
+.mr-diff-line {
+  padding: 0 12px;
+  white-space: pre;
+}
+
+.mr-diff-line.add {
+  background: var(--add-bg);
+}
+
+.mr-diff-line.remove {
+  background: var(--del-bg);
+}
+
+.mr-diff-line.hunk {
+  color: var(--blue);
+  background: var(--bg-diff-head);
+}
+
+.mr-diff-line.meta {
+  color: var(--ink-faint);
+}
+
+.mr-comments {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mr-comment {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-raised);
+}
+
+.mr-comment-body {
+  white-space: pre-wrap;
+  margin-top: 4px;
+}
+
+.mr-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mr-composer textarea {
+  width: 100%;
+  resize: vertical;
+}
+
 .stats-panel {
   overflow: auto;
 }

@@ -33,7 +33,9 @@ import {
   ListHostProjects,
   HostCreateProject,
   HostCloneProject,
+  AddHostMember,
 } from "../wailsjs/go/main/App.js";
+import { openProjectMRs, closeProjectMRs } from "./mergeRequests.js";
 import { EventsOn } from "../wailsjs/runtime/runtime.js";
 import { laneOf, versionsOnBranch, versionVisibleOnBranch } from "./branches.js";
 import {
@@ -1801,6 +1803,7 @@ async function refreshHostTeam() {
   const signin = $("host-signin");
   const projectsWrap = $("host-projects-wrap");
   const signoutBtn = $("host-signout-btn");
+  closeProjectMRs();
   try {
     const acct = await GetHostAccount();
     if (!acct.signedIn) {
@@ -1820,6 +1823,7 @@ async function refreshHostTeam() {
       ul.innerHTML = `<li class="history-empty">No projects yet — create one to get a Git remote.</li>`;
       return;
     }
+    const bySlug = new Map(list.map((p) => [p.slug, p]));
     ul.innerHTML = list
       .map(
         (p) => `<li class="host-project">
@@ -1828,10 +1832,41 @@ async function refreshHostTeam() {
             <span class="host-slug">${escapeHtml(p.slug)}</span>
             <p class="file-path">${escapeHtml(p.cloneUrl || "")}</p>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" data-clone="${escapeHtml(p.slug)}">Clone…</button>
+          <div class="host-actions">
+            <button type="button" class="btn btn-secondary btn-sm" data-mrs="${escapeHtml(p.slug)}">Merge requests</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-member="${escapeHtml(p.slug)}">Add member</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-clone="${escapeHtml(p.slug)}">Clone…</button>
+          </div>
         </li>`
       )
       .join("");
+    ul.querySelectorAll("[data-mrs]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const project = bySlug.get(btn.getAttribute("data-mrs"));
+        if (!project) return;
+        projectsWrap.classList.add("hidden");
+        openProjectMRs(project, {
+          toast: showToast,
+          onBack: () => {
+            closeProjectMRs();
+            refreshHostTeam();
+          },
+        });
+      });
+    });
+    ul.querySelectorAll("[data-member]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const slug = btn.getAttribute("data-member");
+        const username = window.prompt(`Add a member to ${slug} (username)`);
+        if (!username) return;
+        try {
+          await AddHostMember(slug, username.trim());
+          showToast(`Added ${username.trim()} to ${slug}`);
+        } catch (err) {
+          showToast(String(err));
+        }
+      });
+    });
     ul.querySelectorAll("[data-clone]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const slug = btn.getAttribute("data-clone");

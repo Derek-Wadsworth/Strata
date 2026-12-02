@@ -56,6 +56,9 @@ type Service struct {
 	now       func() time.Time
 	base      time.Duration
 
+	handlersMu sync.Mutex
+	handlers   map[string]func(payload string) error
+
 	mu           sync.Mutex
 	online       bool
 	lastSynced   time.Time
@@ -85,7 +88,16 @@ func New(database *db.DB, opts Options) *Service {
 		now:       opts.Now,
 		base:      opts.Interval,
 		online:    true, // optimistic until a request fails
+		handlers:  map[string]func(payload string) error{},
 	}
+}
+
+// RegisterHandler sets the replay function for a non-Git outbox kind (e.g. host comments).
+// The handler must be idempotent: it may run again after a crash mid-replay.
+func (s *Service) RegisterHandler(kind string, fn func(payload string) error) {
+	s.handlersMu.Lock()
+	defer s.handlersMu.Unlock()
+	s.handlers[kind] = fn
 }
 
 // Status returns the current sync indicator state.
@@ -435,7 +447,13 @@ func (s *Service) replayOne(item db.OutboxItem) error {
 		}
 		return nil
 	default:
-		return fmt.Errorf("unknown outbox kind %q", item.Kind)
+		s.handlersMu.Lock()
+		fn := s.handlers[item.Kind]
+		s.handlersMu.Unlock()
+		if fn == nil {
+			return fmt.Errorf("unknown outbox kind %q", item.Kind)
+		}
+		return fn(item.Payload)
 	}
 }
 
@@ -466,6 +484,14 @@ func IsConnectivityError(err error) bool {
 		"errno 110",
 		"errno 111",
 		"errno 101",
+		// Windows wording for refused and unreachable connections.
+		"actively refused",
+		"no connection could be made",
+		"connectex",
+		"the requested address is not valid",
+		"an established connection was aborted",
+		"an existing connection was forcibly closed",
+		"no such host",
 	}
 	for _, n := range needles {
 		if strings.Contains(s, n) {

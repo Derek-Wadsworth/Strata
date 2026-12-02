@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -29,7 +30,7 @@ type Options struct {
 	DataDir string // users, tokens, bare repos
 }
 
-// Server is an HTTP API for auth + projects.
+// Server is an HTTP API for auth, projects, and merge requests.
 type Server struct {
 	opts  Options
 	mu    sync.Mutex
@@ -38,7 +39,7 @@ type Server struct {
 	ready chan struct{}
 }
 
-// New creates a server; call ListenAndServe or Start.
+// New creates a server; call ListenAndServe to start it.
 func New(opts Options) (*Server, error) {
 	if opts.Addr == "" {
 		opts.Addr = defaultAddr
@@ -62,7 +63,7 @@ func New(opts Options) (*Server, error) {
 	mux.HandleFunc("/v1/auth/login", s.handleLogin)
 	mux.HandleFunc("/v1/me", s.handleMe)
 	mux.HandleFunc("/v1/projects", s.handleProjects)
-	mux.HandleFunc("/v1/projects/", s.handleProjectByID)
+	mux.HandleFunc("/v1/projects/", s.handleProjectRoutes)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
@@ -113,9 +114,11 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	return err
 }
 
+// ---- auth ----
+
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeErr(w, http.StatusMethodNotAllowed, "", "method not allowed")
 		return
 	}
 	var req struct {
@@ -124,29 +127,34 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		DisplayName string `json:"displayName"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "bad json", http.StatusBadRequest)
+		writeErr(w, http.StatusBadRequest, "", "bad json")
 		return
 	}
 	req.Username = strings.TrimSpace(req.Username)
 	if req.Username == "" || req.Password == "" {
-		http.Error(w, "username and password required", http.StatusBadRequest)
+		writeErr(w, http.StatusBadRequest, "", "username and password required")
 		return
 	}
 	if req.DisplayName == "" {
 		req.DisplayName = req.Username
 	}
-	u, err := s.db.createUser(req.Username, hashPassword(req.Password), req.DisplayName)
+	id, err := newID()
 	if err != nil {
-		if errors.Is(err, host.ErrAlreadyExists) {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": "user exists"})
-			return
-		}
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeErr(w, http.StatusInternalServerError, "", err.Error())
 		return
 	}
-	token, err := s.db.createToken(u.ID)
+	u, err := s.db.createUser(id, req.Username, hashPassword(req.Password), req.DisplayName)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		if errors.Is(err, host.ErrAlreadyExists) {
+			writeErr(w, http.StatusConflict, "", "user exists")
+			return
+		}
+		writeErr(w, http.StatusInternalServerError, "", err.Error())
+		return
+	}
+	token, err := s.issueToken(u.ID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "", err.Error())
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"token": token, "user": u})
@@ -154,7 +162,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeErr(w, http.StatusMethodNotAllowed, "", "method not allowed")
 		return
 	}
 	var req struct {
@@ -162,17 +170,17 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "bad json", http.StatusBadRequest)
+		writeErr(w, http.StatusBadRequest, "", "bad json")
 		return
 	}
 	u, hash, err := s.db.userByUsername(strings.TrimSpace(req.Username))
 	if err != nil || hash != hashPassword(req.Password) {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid credentials"})
+		writeErr(w, http.StatusUnauthorized, "", "invalid credentials")
 		return
 	}
-	token, err := s.db.createToken(u.ID)
+	token, err := s.issueToken(u.ID)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeErr(w, http.StatusInternalServerError, "", err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"token": token, "user": u})
@@ -180,28 +188,71 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeErr(w, http.StatusMethodNotAllowed, "", "method not allowed")
 		return
 	}
 	u, err := s.userFromAuth(r)
 	if err != nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		writeErr(w, http.StatusUnauthorized, "", "unauthorized")
 		return
 	}
 	writeJSON(w, http.StatusOK, u)
 }
 
-func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
-	u, err := s.userFromAuth(r)
+func (s *Server) issueToken(userID string) (string, error) {
+	tok, err := randomToken()
 	if err != nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return "", err
+	}
+	if err := s.db.createToken(tok, userID); err != nil {
+		return "", err
+	}
+	return tok, nil
+}
+
+func (s *Server) userFromAuth(r *http.Request) (host.User, error) {
+	h := r.Header.Get("Authorization")
+	if !strings.HasPrefix(h, "Bearer ") {
+		return host.User{}, host.ErrUnauthorized
+	}
+	token := strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
+	return s.db.userByToken(token)
+}
+
+// member authenticates the caller and checks they belong to the project.
+// Non-members get 404 so the server does not reveal which projects exist.
+func (s *Server) member(w http.ResponseWriter, r *http.Request, idOrSlug string) (host.User, host.Project, string, bool) {
+	user, err := s.userFromAuth(r)
+	if err != nil {
+		writeErr(w, http.StatusUnauthorized, "", "unauthorized")
+		return host.User{}, host.Project{}, "", false
+	}
+	p, err := s.db.projectBy(idOrSlug)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "", "not found")
+		return host.User{}, host.Project{}, "", false
+	}
+	role, err := s.db.memberRole(p.ID, user.ID)
+	if err != nil || role == "" {
+		writeErr(w, http.StatusNotFound, "", "not found")
+		return host.User{}, host.Project{}, "", false
+	}
+	return user, p, role, true
+}
+
+// ---- projects ----
+
+func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
+	user, err := s.userFromAuth(r)
+	if err != nil {
+		writeErr(w, http.StatusUnauthorized, "", "unauthorized")
 		return
 	}
 	switch r.Method {
 	case http.MethodGet:
-		list, err := s.db.listProjects(u.ID)
+		list, err := s.db.listProjects(user.ID)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeErr(w, http.StatusInternalServerError, "", err.Error())
 			return
 		}
 		for i := range list {
@@ -214,73 +265,450 @@ func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
 			Description string `json:"description"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "bad json", http.StatusBadRequest)
+			writeErr(w, http.StatusBadRequest, "", "bad json")
 			return
 		}
 		req.Name = strings.TrimSpace(req.Name)
 		if req.Name == "" {
-			http.Error(w, "name required", http.StatusBadRequest)
+			writeErr(w, http.StatusBadRequest, "", "name required")
 			return
 		}
 		slug := slugify(req.Name)
-		repoDir := filepath.Join(s.opts.DataDir, "repos", slug+".git")
+		repoDir := s.repoPath(slug)
 		if err := initBareRepo(repoDir); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			if errors.Is(err, host.ErrAlreadyExists) {
+				writeErr(w, http.StatusConflict, "", "project exists")
+				return
+			}
+			writeErr(w, http.StatusInternalServerError, "", err.Error())
 			return
 		}
-		p, err := s.db.createProject(u.ID, req.Name, slug, req.Description)
+		id, err := newID()
+		if err != nil {
+			_ = os.RemoveAll(repoDir)
+			writeErr(w, http.StatusInternalServerError, "", err.Error())
+			return
+		}
+		p, err := s.db.createProject(id, user.ID, req.Name, slug, req.Description)
 		if err != nil {
 			_ = os.RemoveAll(repoDir)
 			if errors.Is(err, host.ErrAlreadyExists) {
-				writeJSON(w, http.StatusConflict, map[string]string{"error": "project exists"})
+				writeErr(w, http.StatusConflict, "", "project exists")
 				return
 			}
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeErr(w, http.StatusInternalServerError, "", err.Error())
 			return
 		}
 		p.CloneURL = s.cloneURL(slug)
 		writeJSON(w, http.StatusCreated, p)
 	default:
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeErr(w, http.StatusMethodNotAllowed, "", "method not allowed")
 	}
 }
 
-func (s *Server) handleProjectByID(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+// handleProjectRoutes dispatches /v1/projects/{slug}[/members | /mrs/...].
+func (s *Server) handleProjectRoutes(w http.ResponseWriter, r *http.Request) {
+	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1/projects/"), "/")
+	parts := strings.Split(rest, "/")
+	if rest == "" || parts[0] == "" {
+		writeErr(w, http.StatusNotFound, "", "not found")
 		return
 	}
-	u, err := s.userFromAuth(r)
-	if err != nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
-		return
+	slug := parts[0]
+	switch {
+	case len(parts) == 1 && r.Method == http.MethodGet:
+		s.getProject(w, r, slug)
+	case len(parts) == 2 && parts[1] == "members" && r.Method == http.MethodPost:
+		s.addMember(w, r, slug)
+	case len(parts) >= 2 && parts[1] == "mrs":
+		s.routeMRs(w, r, slug, parts[2:])
+	default:
+		writeErr(w, http.StatusNotFound, "", "not found")
 	}
-	id := strings.TrimPrefix(r.URL.Path, "/v1/projects/")
-	id = strings.Trim(id, "/")
-	p, err := s.db.getProject(u.ID, id)
-	if err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+}
+
+func (s *Server) getProject(w http.ResponseWriter, r *http.Request, slug string) {
+	_, p, _, ok := s.member(w, r, slug)
+	if !ok {
 		return
 	}
 	p.CloneURL = s.cloneURL(p.Slug)
 	writeJSON(w, http.StatusOK, p)
 }
 
-func (s *Server) userFromAuth(r *http.Request) (host.User, error) {
-	h := r.Header.Get("Authorization")
-	if !strings.HasPrefix(h, "Bearer ") {
-		return host.User{}, host.ErrUnauthorized
+func (s *Server) addMember(w http.ResponseWriter, r *http.Request, slug string) {
+	_, p, role, ok := s.member(w, r, slug)
+	if !ok {
+		return
 	}
-	token := strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
-	return s.db.userByToken(token)
+	if role != "owner" {
+		writeErr(w, http.StatusForbidden, "", "only the project owner can add members")
+		return
+	}
+	var req struct {
+		Username string `json:"username"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Username) == "" {
+		writeErr(w, http.StatusBadRequest, "", "username required")
+		return
+	}
+	uid, err := s.db.userIDByUsername(strings.TrimSpace(req.Username))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "", "no such user")
+		return
+	}
+	if err := s.db.addMember(p.ID, uid); err != nil {
+		writeErr(w, http.StatusInternalServerError, "", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"username": req.Username, "added": true})
 }
+
+// ---- merge requests ----
+
+// routeMRs handles the part of the path after /mrs.
+func (s *Server) routeMRs(w http.ResponseWriter, r *http.Request, slug string, rest []string) {
+	switch {
+	case len(rest) == 0 && r.Method == http.MethodGet:
+		s.listMRs(w, r, slug)
+	case len(rest) == 0 && r.Method == http.MethodPost:
+		s.createMR(w, r, slug)
+	case len(rest) == 1 && r.Method == http.MethodGet:
+		s.getMR(w, r, slug, rest[0])
+	case len(rest) == 2 && rest[1] == "diff" && r.Method == http.MethodGet:
+		s.mrDiff(w, r, slug, rest[0])
+	case len(rest) == 2 && rest[1] == "merge" && r.Method == http.MethodPost:
+		s.mergeMR(w, r, slug, rest[0])
+	case len(rest) == 2 && rest[1] == "comments" && r.Method == http.MethodGet:
+		s.listComments(w, r, slug, rest[0])
+	case len(rest) == 2 && rest[1] == "comments" && r.Method == http.MethodPost:
+		s.addComment(w, r, slug, rest[0])
+	default:
+		writeErr(w, http.StatusNotFound, "", "not found")
+	}
+}
+
+func parseNumber(w http.ResponseWriter, raw string) (int, bool) {
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 0 {
+		writeErr(w, http.StatusBadRequest, "", "merge request number must be a positive integer")
+		return 0, false
+	}
+	return n, true
+}
+
+func (s *Server) repoPath(slug string) string {
+	return filepath.Join(s.opts.DataDir, "repos", slug+".git")
+}
+
+func (s *Server) listMRs(w http.ResponseWriter, r *http.Request, slug string) {
+	_, p, _, ok := s.member(w, r, slug)
+	if !ok {
+		return
+	}
+	recs, err := s.db.listMRs(p.ID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "", err.Error())
+		return
+	}
+	out := make([]host.MergeRequest, 0, len(recs))
+	for _, rec := range recs {
+		out = append(out, s.view(p, rec))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"mergeRequests": out})
+}
+
+func (s *Server) createMR(w http.ResponseWriter, r *http.Request, slug string) {
+	user, p, _, ok := s.member(w, r, slug)
+	if !ok {
+		return
+	}
+	var req struct {
+		Source      string `json:"source"`
+		Target      string `json:"target"`
+		Title       string `json:"title"`
+		Description string `json:"description"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "", "bad json")
+		return
+	}
+	in := host.MRInput{
+		Source:      strings.TrimSpace(req.Source),
+		Target:      strings.TrimSpace(req.Target),
+		Title:       strings.TrimSpace(req.Title),
+		Description: req.Description,
+	}
+	switch {
+	case in.Title == "":
+		writeErr(w, http.StatusBadRequest, "", "title required")
+		return
+	case in.Source == "" || in.Target == "":
+		writeErr(w, http.StatusBadRequest, "", "source and target branches required")
+		return
+	case in.Source == in.Target:
+		writeErr(w, http.StatusBadRequest, "", "source and target must differ")
+		return
+	}
+	repo := s.repoPath(p.Slug)
+	for _, b := range []string{in.Source, in.Target} {
+		sha, err := branchSHA(repo, b)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "", err.Error())
+			return
+		}
+		if sha == "" {
+			writeErr(w, http.StatusUnprocessableEntity, "", fmt.Sprintf("branch %q not found on host — push it first", b))
+			return
+		}
+	}
+	number, err := s.db.createMR(p.ID, user.ID, in)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "", err.Error())
+		return
+	}
+	rec, err := s.db.getMR(p.ID, number)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, s.view(p, rec))
+}
+
+func (s *Server) getMR(w http.ResponseWriter, r *http.Request, slug, rawNumber string) {
+	_, p, _, ok := s.member(w, r, slug)
+	if !ok {
+		return
+	}
+	n, ok := parseNumber(w, rawNumber)
+	if !ok {
+		return
+	}
+	rec, err := s.db.getMR(p.ID, n)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "", "merge request not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.view(p, rec))
+}
+
+// view adds live fields (mergeable) to a stored merge request.
+func (s *Server) view(p host.Project, rec mrRecord) host.MergeRequest {
+	mr := rec.mr
+	if mr.State == "open" {
+		mr.Mergeable = s.canMerge(p, mr)
+	}
+	return mr
+}
+
+func (s *Server) canMerge(p host.Project, mr host.MergeRequest) bool {
+	repo := s.repoPath(p.Slug)
+	tgt, err := branchSHA(repo, mr.TargetBranch)
+	if err != nil || tgt == "" {
+		return false
+	}
+	src, err := branchSHA(repo, mr.SourceBranch)
+	if err != nil || src == "" {
+		return false
+	}
+	_, clean, err := mergeTree(repo, tgt, src)
+	return err == nil && clean
+}
+
+func (s *Server) mrDiff(w http.ResponseWriter, r *http.Request, slug, rawNumber string) {
+	_, p, _, ok := s.member(w, r, slug)
+	if !ok {
+		return
+	}
+	n, ok := parseNumber(w, rawNumber)
+	if !ok {
+		return
+	}
+	rec, err := s.db.getMR(p.ID, n)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "", "merge request not found")
+		return
+	}
+	repo := s.repoPath(p.Slug)
+	var rangeSpec string
+	if rec.mr.State == "merged" {
+		// Diff what the MR introduced, even after its source branch moves on.
+		rangeSpec = rec.baseSHA + ".." + rec.headSHA
+	} else {
+		rangeSpec = "refs/heads/" + rec.mr.TargetBranch + "...refs/heads/" + rec.mr.SourceBranch
+	}
+	diff, err := diffRange(repo, rangeSpec)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, "", err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(diff))
+}
+
+// mergeMR merges source into target. Fast-forwards when possible, otherwise
+// creates a merge commit. A conflict returns 409 and leaves the target untouched.
+func (s *Server) mergeMR(w http.ResponseWriter, r *http.Request, slug, rawNumber string) {
+	_, p, _, ok := s.member(w, r, slug)
+	if !ok {
+		return
+	}
+	n, ok := parseNumber(w, rawNumber)
+	if !ok {
+		return
+	}
+	rec, err := s.db.getMR(p.ID, n)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "", "merge request not found")
+		return
+	}
+	if rec.mr.State == "merged" {
+		writeJSON(w, http.StatusOK, s.view(p, rec)) // idempotent retry
+		return
+	}
+	if rec.mr.State != "open" {
+		writeErr(w, http.StatusConflict, "mr_closed", "merge request is not open")
+		return
+	}
+
+	repo := s.repoPath(p.Slug)
+	src, err := branchSHA(repo, rec.mr.SourceBranch)
+	if err != nil || src == "" {
+		writeErr(w, http.StatusUnprocessableEntity, "", "source branch not found on host")
+		return
+	}
+	tgt, err := branchSHA(repo, rec.mr.TargetBranch)
+	if err != nil || tgt == "" {
+		writeErr(w, http.StatusUnprocessableEntity, "", "target branch not found on host")
+		return
+	}
+	base, err := mergeBase(repo, tgt, src)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, "", err.Error())
+		return
+	}
+
+	var result string
+	contained, err := isAncestor(repo, src, tgt)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "", err.Error())
+		return
+	}
+	fastForward, err := isAncestor(repo, tgt, src)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "", err.Error())
+		return
+	}
+	switch {
+	case contained:
+		result = tgt
+	case fastForward:
+		if err := updateBranch(repo, rec.mr.TargetBranch, src, tgt); err != nil {
+			writeErr(w, http.StatusConflict, "", "target branch moved; refresh and try again")
+			return
+		}
+		result = src
+	default:
+		tree, clean, err := mergeTree(repo, tgt, src)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "", err.Error())
+			return
+		}
+		if !clean {
+			writeErr(w, http.StatusConflict, "merge_conflict",
+				"branches conflict; resolve in your branch, then try again")
+			return
+		}
+		msg := fmt.Sprintf("Merge %s into %s (!%d): %s", rec.mr.SourceBranch, rec.mr.TargetBranch, n, rec.mr.Title)
+		commit, err := commitTree(repo, tree, tgt, src, msg)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "", err.Error())
+			return
+		}
+		if err := updateBranch(repo, rec.mr.TargetBranch, commit, tgt); err != nil {
+			writeErr(w, http.StatusConflict, "", "target branch moved; refresh and try again")
+			return
+		}
+		result = commit
+	}
+
+	if err := s.db.markMerged(rec.id, result, base, src); err != nil {
+		writeErr(w, http.StatusInternalServerError, "", err.Error())
+		return
+	}
+	updated, err := s.db.getMR(p.ID, n)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.view(p, updated))
+}
+
+func (s *Server) listComments(w http.ResponseWriter, r *http.Request, slug, rawNumber string) {
+	_, p, _, ok := s.member(w, r, slug)
+	if !ok {
+		return
+	}
+	n, ok := parseNumber(w, rawNumber)
+	if !ok {
+		return
+	}
+	rec, err := s.db.getMR(p.ID, n)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "", "merge request not found")
+		return
+	}
+	list, err := s.db.listComments(rec.id)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"comments": list})
+}
+
+func (s *Server) addComment(w http.ResponseWriter, r *http.Request, slug, rawNumber string) {
+	user, p, _, ok := s.member(w, r, slug)
+	if !ok {
+		return
+	}
+	n, ok := parseNumber(w, rawNumber)
+	if !ok {
+		return
+	}
+	var req struct {
+		ClientID string `json:"clientId"`
+		Body     string `json:"body"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "", "bad json")
+		return
+	}
+	body := strings.TrimSpace(req.Body)
+	if body == "" {
+		writeErr(w, http.StatusBadRequest, "", "comment body required")
+		return
+	}
+	rec, err := s.db.getMR(p.ID, n)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "", "merge request not found")
+		return
+	}
+	cm, err := s.db.addComment(rec.id, user.ID, strings.TrimSpace(req.ClientID), body)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, cm)
+}
+
+// ---- helpers ----
 
 func (s *Server) cloneURL(slug string) string {
 	// Local bare repo path — git clone works without a web UI.
-	path := filepath.Join(s.opts.DataDir, "repos", slug+".git")
-	abs, err := filepath.Abs(path)
+	abs, err := filepath.Abs(s.repoPath(slug))
 	if err != nil {
-		abs = path
+		return s.repoPath(slug)
 	}
 	return abs
 }
@@ -315,6 +743,14 @@ func randomToken() (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
+func newID() (string, error) {
+	tok, err := randomToken()
+	if err != nil {
+		return "", err
+	}
+	return tok[:16], nil
+}
+
 func slugify(name string) string {
 	name = strings.ToLower(strings.TrimSpace(name))
 	var b strings.Builder
@@ -341,4 +777,10 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// writeErr sends {"error": msg, "code": code}. code is optional and lets
+// clients tell apart conflicts that look alike (e.g. merge_conflict).
+func writeErr(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg, "code": code})
 }

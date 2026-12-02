@@ -756,5 +756,79 @@ func (a *App) HostCloneProject(idOrSlug, destDir string) (string, error) {
 	return a.client.HostCloneProject(ctx, idOrSlug, destDir)
 }
 
+// hostCtx returns the app context, or a background context before startup.
+func (a *App) hostCtx() context.Context {
+	if a.ctx != nil {
+		return a.ctx
+	}
+	return context.Background()
+}
+
+// AddHostMember adds a user to a hosted project (owner only).
+func (a *App) AddHostMember(slug, username string) error {
+	if a.client == nil {
+		return fmt.Errorf("app not ready")
+	}
+	return a.client.HostAddMember(a.hostCtx(), slug, username)
+}
+
+// ListHostMergeRequests returns merge requests for a project. Cached is true when offline.
+func (a *App) ListHostMergeRequests(slug string) (api.HostMRList, error) {
+	if a.client == nil {
+		return api.HostMRList{}, fmt.Errorf("app not ready")
+	}
+	return a.client.HostListMRs(a.hostCtx(), slug)
+}
+
+// CreateHostMergeRequest opens a merge request from source into target.
+func (a *App) CreateHostMergeRequest(slug, source, target, title, description string) (host.MergeRequest, error) {
+	if a.client == nil {
+		return host.MergeRequest{}, fmt.Errorf("app not ready")
+	}
+	return a.client.HostCreateMR(a.hostCtx(), slug, host.MRInput{
+		Source: source, Target: target, Title: title, Description: description,
+	})
+}
+
+// GetHostMergeRequest returns one merge request.
+func (a *App) GetHostMergeRequest(slug string, number int) (host.MergeRequest, error) {
+	if a.client == nil {
+		return host.MergeRequest{}, fmt.Errorf("app not ready")
+	}
+	return a.client.HostGetMR(a.hostCtx(), slug, number)
+}
+
+// GetHostMergeRequestDiff returns the unified diff a merge request introduces.
+func (a *App) GetHostMergeRequestDiff(slug string, number int) (string, error) {
+	if a.client == nil {
+		return "", fmt.Errorf("app not ready")
+	}
+	return a.client.HostMRDiff(a.hostCtx(), slug, number)
+}
+
+// MergeHostMergeRequest merges a merge request into its target branch.
+func (a *App) MergeHostMergeRequest(slug string, number int) (host.MergeRequest, error) {
+	if a.client == nil {
+		return host.MergeRequest{}, fmt.Errorf("app not ready")
+	}
+	return a.client.HostMergeMR(a.hostCtx(), slug, number)
+}
+
+// ListHostMRComments returns comments on a merge request.
+func (a *App) ListHostMRComments(slug string, number int) ([]host.MRComment, error) {
+	if a.client == nil {
+		return nil, fmt.Errorf("app not ready")
+	}
+	return a.client.HostListMRComments(a.hostCtx(), slug, number)
+}
+
+// AddHostMRComment posts a comment, or queues it offline (Queued = true).
+func (a *App) AddHostMRComment(slug string, number int, body string) (api.HostCommentResult, error) {
+	if a.client == nil {
+		return api.HostCommentResult{}, fmt.Errorf("app not ready")
+	}
+	return a.client.HostAddMRComment(a.hostCtx(), slug, number, body)
+}
+
 // Ensure host package is linked for bindings.
 var _ = host.KindStrata

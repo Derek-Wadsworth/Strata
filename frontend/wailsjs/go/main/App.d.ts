@@ -6,6 +6,7 @@ import {stats} from '../models';
 import {graph} from '../models';
 import {tracker} from '../models';
 import {api} from '../models';
+import {host} from '../models';
 
 export function AddFile():Promise<main.FileInfo>;
 
@@ -44,6 +45,22 @@ export function GitPullRemote(arg1:string,arg2:string):Promise<api.GitPullResult
 export function GitPushRemote(arg1:string):Promise<api.GitPushResult>;
 
 export function History(arg1:string):Promise<Array<main.VersionInfo>>;
+
+export function AddHostMember(arg1:string,arg2:string):Promise<void>;
+
+export function AddHostMRComment(arg1:string,arg2:number,arg3:string):Promise<api.HostCommentResult>;
+
+export function CreateHostMergeRequest(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string):Promise<host.MergeRequest>;
+
+export function GetHostMergeRequest(arg1:string,arg2:number):Promise<host.MergeRequest>;
+
+export function GetHostMergeRequestDiff(arg1:string,arg2:number):Promise<string>;
+
+export function ListHostMergeRequests(arg1:string):Promise<api.HostMRList>;
+
+export function ListHostMRComments(arg1:string,arg2:number):Promise<Array<host.MRComment>>;
+
+export function MergeHostMergeRequest(arg1:string,arg2:number):Promise<host.MergeRequest>;
 
 export function HostCloneProject(arg1:string,arg2:string):Promise<string>;
 

@@ -71,7 +71,7 @@ func Open(log *slog.Logger) (*Client, error) {
 		MaxFileBytes: cfg.MaxFileBytes,
 		Log:          log,
 	})
-	return &Client{
+	c := &Client{
 		dataDir:  dataDir,
 		cfg:      cfg,
 		database: database,
@@ -86,7 +86,9 @@ func Open(log *slog.Logger) (*Client, error) {
 		}),
 		account: host.NewAccount(credstore.NewKeyring(), defaultHostFactory),
 		log:     log,
-	}, nil
+	}
+	c.syncer.RegisterHandler(db.OutboxHostMRComment, c.replayHostMRComment)
+	return c, nil
 }
 
 func defaultHostFactory(kind host.ProviderKind, baseURL string) (host.Provider, error) {

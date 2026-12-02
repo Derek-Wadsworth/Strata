@@ -178,3 +178,41 @@ func TestFormatStatus(t *testing.T) {
 		t.Fatalf("%q", msg)
 	}
 }
+
+func TestIsConnectivityErrorWindowsMessages(t *testing.T) {
+	for _, msg := range []string{
+		"dial tcp 127.0.0.1:7420: connectivity: No connection could be made because the target machine actively refused it.",
+		"dial tcp: lookup strata.example: no such host",
+		"wsarecv: An existing connection was forcibly closed by the remote host.",
+	} {
+		if !IsConnectivityError(errors.New(msg)) {
+			t.Fatalf("expected connectivity error for %q", msg)
+		}
+	}
+	if IsConnectivityError(errors.New("merge conflict: resolve it in your branch")) {
+		t.Fatal("merge conflict is not connectivity")
+	}
+}
+
+func TestRegisterHandlerReplaysCustomKind(t *testing.T) {
+	database := openDB(t)
+	svc := New(database, Options{Interval: time.Hour})
+
+	var got []string
+	svc.RegisterHandler("test-kind", func(payload string) error {
+		got = append(got, payload)
+		return nil
+	})
+	if _, err := database.EnqueueOutbox("test-kind", `{"n":1}`, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.ReplayOutbox(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != `{"n":1}` {
+		t.Fatalf("handler got %v", got)
+	}
+	if n, _ := database.CountOutbox(); n != 0 {
+		t.Fatalf("outbox after replay=%d", n)
+	}
+}

@@ -2,6 +2,7 @@ package hostserver
 
 import (
 	"database/sql"
+	"errors"
 	"strings"
 	"time"
 
@@ -54,19 +55,63 @@ CREATE TABLE IF NOT EXISTS projects (
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS project_members (
+	project_id TEXT NOT NULL REFERENCES projects(id),
+	user_id TEXT NOT NULL REFERENCES users(id),
+	role TEXT NOT NULL DEFAULT 'member',
+	PRIMARY KEY (project_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS merge_requests (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	project_id TEXT NOT NULL REFERENCES projects(id),
+	number INTEGER NOT NULL,
+	title TEXT NOT NULL,
+	description TEXT NOT NULL DEFAULT '',
+	source_branch TEXT NOT NULL,
+	target_branch TEXT NOT NULL,
+	author_id TEXT NOT NULL REFERENCES users(id),
+	state TEXT NOT NULL DEFAULT 'open',
+	merge_commit TEXT NOT NULL DEFAULT '',
+	base_sha TEXT NOT NULL DEFAULT '',
+	head_sha TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL,
+	UNIQUE (project_id, number)
+);
+CREATE TABLE IF NOT EXISTS mr_comments (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	mr_id INTEGER NOT NULL REFERENCES merge_requests(id),
+	author_id TEXT NOT NULL REFERENCES users(id),
+	client_id TEXT UNIQUE,
+	body TEXT NOT NULL,
+	created_at TEXT NOT NULL
+);
 `)
+	if err != nil {
+		return err
+	}
+	// Owners are always members; backfill for projects created before membership existed.
+	_, err = s.db.Exec(`
+INSERT OR IGNORE INTO project_members(project_id, user_id, role)
+SELECT id, owner_id, 'owner' FROM projects`)
 	return err
 }
 
-func (s *store) createUser(username, passwordHash, displayName string) (host.User, error) {
-	id, err := randomToken()
+func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
+
+func parseTime(s string) time.Time {
+	t, err := time.Parse(time.RFC3339Nano, s)
 	if err != nil {
-		return host.User{}, err
+		return time.Time{}
 	}
-	id = id[:16]
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	_, err = s.db.Exec(`INSERT INTO users(id, username, password_hash, display_name, created_at) VALUES (?,?,?,?,?)`,
-		id, username, passwordHash, displayName, now)
+	return t
+}
+
+// ---- users and sessions ----
+
+func (s *store) createUser(id, username, passwordHash, displayName string) (host.User, error) {
+	_, err := s.db.Exec(`INSERT INTO users(id, username, password_hash, display_name, created_at) VALUES (?,?,?,?,?)`,
+		id, username, passwordHash, displayName, now())
 	if err != nil {
 		if isUnique(err) {
 			return host.User{}, host.ErrAlreadyExists
@@ -87,14 +132,18 @@ func (s *store) userByUsername(username string) (host.User, string, error) {
 	return u, hash, nil
 }
 
-func (s *store) createToken(userID string) (string, error) {
-	tok, err := randomToken()
-	if err != nil {
-		return "", err
+func (s *store) userIDByUsername(username string) (string, error) {
+	var id string
+	err := s.db.QueryRow(`SELECT id FROM users WHERE username = ?`, username).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", host.ErrNotFound
 	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	_, err = s.db.Exec(`INSERT INTO tokens(token, user_id, created_at) VALUES (?,?,?)`, tok, userID, now)
-	return tok, err
+	return id, err
+}
+
+func (s *store) createToken(token, userID string) error {
+	_, err := s.db.Exec(`INSERT INTO tokens(token, user_id, created_at) VALUES (?,?,?)`, token, userID, now())
+	return err
 }
 
 func (s *store) userByToken(token string) (host.User, error) {
@@ -109,21 +158,27 @@ func (s *store) userByToken(token string) (host.User, error) {
 	return u, nil
 }
 
-func (s *store) createProject(ownerID, name, slug, description string) (host.Project, error) {
-	id, err := randomToken()
+// ---- projects and membership ----
+
+func (s *store) createProject(id, ownerID, name, slug, description string) (host.Project, error) {
+	ts := now()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return host.Project{}, err
 	}
-	id = id[:16]
-	now := time.Now().UTC()
-	_, err = s.db.Exec(`
+	defer tx.Rollback()
+	if _, err := tx.Exec(`
 		INSERT INTO projects(id, owner_id, name, slug, description, default_branch, created_at, updated_at)
-		VALUES (?,?,?,?,?,'main',?,?)`,
-		id, ownerID, name, slug, description, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
-	if err != nil {
+		VALUES (?,?,?,?,?,'main',?,?)`, id, ownerID, name, slug, description, ts, ts); err != nil {
 		if isUnique(err) {
 			return host.Project{}, host.ErrAlreadyExists
 		}
+		return host.Project{}, err
+	}
+	if _, err := tx.Exec(`INSERT INTO project_members(project_id, user_id, role) VALUES (?,?, 'owner')`, id, ownerID); err != nil {
+		return host.Project{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return host.Project{}, err
 	}
 	return host.Project{
@@ -132,14 +187,52 @@ func (s *store) createProject(ownerID, name, slug, description string) (host.Pro
 		Slug:          slug,
 		Description:   description,
 		DefaultBranch: "main",
-		UpdatedAt:     now,
+		UpdatedAt:     parseTime(ts),
 	}, nil
 }
 
-func (s *store) listProjects(ownerID string) ([]host.Project, error) {
-	rows, err := s.db.Query(`
+// projectBy finds a project by id or slug without checking membership.
+func (s *store) projectBy(idOrSlug string) (host.Project, error) {
+	var p host.Project
+	var updated string
+	err := s.db.QueryRow(`
 		SELECT id, name, slug, description, default_branch, updated_at
-		FROM projects WHERE owner_id = ? ORDER BY updated_at DESC`, ownerID)
+		FROM projects WHERE id = ? OR slug = ?`, idOrSlug, idOrSlug).
+		Scan(&p.ID, &p.Name, &p.Slug, &p.Description, &p.DefaultBranch, &updated)
+	if errors.Is(err, sql.ErrNoRows) {
+		return host.Project{}, host.ErrNotFound
+	}
+	if err != nil {
+		return host.Project{}, err
+	}
+	p.UpdatedAt = parseTime(updated)
+	return p, nil
+}
+
+// memberRole returns "owner", "member", or "" when userID is not a member.
+func (s *store) memberRole(projectID, userID string) (string, error) {
+	var role string
+	err := s.db.QueryRow(`SELECT role FROM project_members WHERE project_id = ? AND user_id = ?`,
+		projectID, userID).Scan(&role)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return role, err
+}
+
+func (s *store) addMember(projectID, userID string) error {
+	_, err := s.db.Exec(`INSERT OR IGNORE INTO project_members(project_id, user_id, role) VALUES (?,?, 'member')`,
+		projectID, userID)
+	return err
+}
+
+func (s *store) listProjects(userID string) ([]host.Project, error) {
+	rows, err := s.db.Query(`
+		SELECT p.id, p.name, p.slug, p.description, p.default_branch, p.updated_at
+		FROM projects p
+		JOIN project_members m ON m.project_id = p.id
+		WHERE m.user_id = ?
+		ORDER BY p.updated_at DESC`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -151,25 +244,176 @@ func (s *store) listProjects(ownerID string) ([]host.Project, error) {
 		if err := rows.Scan(&p.ID, &p.Name, &p.Slug, &p.Description, &p.DefaultBranch, &updated); err != nil {
 			return nil, err
 		}
-		p.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updated)
+		p.UpdatedAt = parseTime(updated)
 		out = append(out, p)
 	}
 	return out, rows.Err()
 }
 
-func (s *store) getProject(ownerID, idOrSlug string) (host.Project, error) {
-	var p host.Project
-	var updated string
-	err := s.db.QueryRow(`
-		SELECT id, name, slug, description, default_branch, updated_at
-		FROM projects WHERE owner_id = ? AND (id = ? OR slug = ?)`,
-		ownerID, idOrSlug, idOrSlug).
-		Scan(&p.ID, &p.Name, &p.Slug, &p.Description, &p.DefaultBranch, &updated)
+// ---- merge requests ----
+
+// mrRecord is a merge request plus the internal fields the server needs.
+type mrRecord struct {
+	id      int64
+	mr      host.MergeRequest
+	baseSHA string
+	headSHA string
+}
+
+const mrColumns = `mr.id, mr.number, mr.title, mr.description, mr.source_branch, mr.target_branch,
+	mr.state, u.username, mr.merge_commit, mr.base_sha, mr.head_sha, mr.created_at, mr.updated_at`
+
+func scanMR(scan func(dest ...any) error) (mrRecord, error) {
+	var r mrRecord
+	var created, updated string
+	err := scan(&r.id, &r.mr.Number, &r.mr.Title, &r.mr.Description, &r.mr.SourceBranch, &r.mr.TargetBranch,
+		&r.mr.State, &r.mr.Author, &r.mr.MergeCommit, &r.baseSHA, &r.headSHA, &created, &updated)
 	if err != nil {
-		return host.Project{}, host.ErrNotFound
+		return mrRecord{}, err
 	}
-	p.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updated)
-	return p, nil
+	r.mr.CreatedAt = parseTime(created)
+	r.mr.UpdatedAt = parseTime(updated)
+	return r, nil
+}
+
+func (s *store) createMR(projectID, authorID string, in host.MRInput) (int, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	var number int
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(number), 0) + 1 FROM merge_requests WHERE project_id = ?`,
+		projectID).Scan(&number); err != nil {
+		return 0, err
+	}
+	ts := now()
+	if _, err := tx.Exec(`
+		INSERT INTO merge_requests(project_id, number, title, description, source_branch, target_branch,
+			author_id, state, created_at, updated_at)
+		VALUES (?,?,?,?,?,?,?, 'open', ?, ?)`,
+		projectID, number, in.Title, in.Description, in.Source, in.Target, authorID, ts, ts); err != nil {
+		return 0, err
+	}
+	return number, tx.Commit()
+}
+
+func (s *store) listMRs(projectID string) ([]mrRecord, error) {
+	rows, err := s.db.Query(`
+		SELECT `+mrColumns+`
+		FROM merge_requests mr JOIN users u ON u.id = mr.author_id
+		WHERE mr.project_id = ? ORDER BY mr.number DESC`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []mrRecord
+	for rows.Next() {
+		r, err := scanMR(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *store) getMR(projectID string, number int) (mrRecord, error) {
+	row := s.db.QueryRow(`
+		SELECT `+mrColumns+`
+		FROM merge_requests mr JOIN users u ON u.id = mr.author_id
+		WHERE mr.project_id = ? AND mr.number = ?`, projectID, number)
+	r, err := scanMR(row.Scan)
+	if errors.Is(err, sql.ErrNoRows) {
+		return mrRecord{}, host.ErrNotFound
+	}
+	return r, err
+}
+
+func (s *store) markMerged(id int64, mergeCommit, baseSHA, headSHA string) error {
+	_, err := s.db.Exec(`
+		UPDATE merge_requests
+		SET state = 'merged', merge_commit = ?, base_sha = ?, head_sha = ?, updated_at = ?
+		WHERE id = ?`, mergeCommit, baseSHA, headSHA, now(), id)
+	return err
+}
+
+// ---- comments ----
+
+// addComment stores a comment. A repeated clientID returns the original comment.
+func (s *store) addComment(mrID int64, authorID, clientID, body string) (host.MRComment, error) {
+	if clientID != "" {
+		existing, err := s.commentByClientID(clientID)
+		if err == nil {
+			return existing, nil
+		}
+		if !errors.Is(err, host.ErrNotFound) {
+			return host.MRComment{}, err
+		}
+	}
+	ts := now()
+	var cid any
+	if clientID != "" {
+		cid = clientID
+	}
+	res, err := s.db.Exec(`
+		INSERT INTO mr_comments(mr_id, author_id, client_id, body, created_at) VALUES (?,?,?,?,?)`,
+		mrID, authorID, cid, body, ts)
+	if err != nil {
+		return host.MRComment{}, err
+	}
+	id, _ := res.LastInsertId()
+	var username string
+	if err := s.db.QueryRow(`SELECT username FROM users WHERE id = ?`, authorID).Scan(&username); err != nil {
+		return host.MRComment{}, err
+	}
+	return host.MRComment{
+		ID:        id,
+		ClientID:  clientID,
+		Author:    username,
+		Body:      body,
+		CreatedAt: parseTime(ts),
+	}, nil
+}
+
+func (s *store) commentByClientID(clientID string) (host.MRComment, error) {
+	var c host.MRComment
+	var created, clientCol string
+	err := s.db.QueryRow(`
+		SELECT c.id, COALESCE(c.client_id, ''), u.username, c.body, c.created_at
+		FROM mr_comments c JOIN users u ON u.id = c.author_id
+		WHERE c.client_id = ?`, clientID).Scan(&c.ID, &clientCol, &c.Author, &c.Body, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return host.MRComment{}, host.ErrNotFound
+	}
+	if err != nil {
+		return host.MRComment{}, err
+	}
+	c.ClientID = clientCol
+	c.CreatedAt = parseTime(created)
+	return c, nil
+}
+
+func (s *store) listComments(mrID int64) ([]host.MRComment, error) {
+	rows, err := s.db.Query(`
+		SELECT c.id, COALESCE(c.client_id, ''), u.username, c.body, c.created_at
+		FROM mr_comments c JOIN users u ON u.id = c.author_id
+		WHERE c.mr_id = ? ORDER BY c.id ASC`, mrID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []host.MRComment
+	for rows.Next() {
+		var c host.MRComment
+		var created string
+		if err := rows.Scan(&c.ID, &c.ClientID, &c.Author, &c.Body, &created); err != nil {
+			return nil, err
+		}
+		c.CreatedAt = parseTime(created)
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 func isUnique(err error) bool {
