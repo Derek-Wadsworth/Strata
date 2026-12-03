@@ -6,6 +6,14 @@ export function AddFile() {
   return window['go']['main']['App']['AddFile']();
 }
 
+export function AddHostMRComment(arg1, arg2, arg3) {
+  return window['go']['main']['App']['AddHostMRComment'](arg1, arg2, arg3);
+}
+
+export function AddHostMember(arg1, arg2) {
+  return window['go']['main']['App']['AddHostMember'](arg1, arg2);
+}
+
 export function AnalyzeImageDiff(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['AnalyzeImageDiff'](arg1, arg2, arg3, arg4);
 }
@@ -16,6 +24,10 @@ export function CheckoutBranch(arg1, arg2) {
 
 export function CreateBranch(arg1, arg2, arg3) {
   return window['go']['main']['App']['CreateBranch'](arg1, arg2, arg3);
+}
+
+export function CreateHostMergeRequest(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['CreateHostMergeRequest'](arg1, arg2, arg3, arg4, arg5);
 }
 
 export function CurrentBranch(arg1) {
@@ -40,6 +52,14 @@ export function GetGraph() {
 
 export function GetHostAccount() {
   return window['go']['main']['App']['GetHostAccount']();
+}
+
+export function GetHostMergeRequest(arg1, arg2) {
+  return window['go']['main']['App']['GetHostMergeRequest'](arg1, arg2);
+}
+
+export function GetHostMergeRequestDiff(arg1, arg2) {
+  return window['go']['main']['App']['GetHostMergeRequestDiff'](arg1, arg2);
 }
 
 export function GetSyncStatus() {
@@ -78,38 +98,6 @@ export function History(arg1) {
   return window['go']['main']['App']['History'](arg1);
 }
 
-export function AddHostMember(arg1, arg2) {
-  return window['go']['main']['App']['AddHostMember'](arg1, arg2);
-}
-
-export function AddHostMRComment(arg1, arg2, arg3) {
-  return window['go']['main']['App']['AddHostMRComment'](arg1, arg2, arg3);
-}
-
-export function CreateHostMergeRequest(arg1, arg2, arg3, arg4, arg5) {
-  return window['go']['main']['App']['CreateHostMergeRequest'](arg1, arg2, arg3, arg4, arg5);
-}
-
-export function GetHostMergeRequest(arg1, arg2) {
-  return window['go']['main']['App']['GetHostMergeRequest'](arg1, arg2);
-}
-
-export function GetHostMergeRequestDiff(arg1, arg2) {
-  return window['go']['main']['App']['GetHostMergeRequestDiff'](arg1, arg2);
-}
-
-export function ListHostMergeRequests(arg1) {
-  return window['go']['main']['App']['ListHostMergeRequests'](arg1);
-}
-
-export function ListHostMRComments(arg1, arg2) {
-  return window['go']['main']['App']['ListHostMRComments'](arg1, arg2);
-}
-
-export function MergeHostMergeRequest(arg1, arg2) {
-  return window['go']['main']['App']['MergeHostMergeRequest'](arg1, arg2);
-}
-
 export function HostCloneProject(arg1, arg2) {
   return window['go']['main']['App']['HostCloneProject'](arg1, arg2);
 }
@@ -146,8 +134,20 @@ export function ListGitBranches(arg1) {
   return window['go']['main']['App']['ListGitBranches'](arg1);
 }
 
+export function ListHostMRComments(arg1, arg2) {
+  return window['go']['main']['App']['ListHostMRComments'](arg1, arg2);
+}
+
+export function ListHostMergeRequests(arg1) {
+  return window['go']['main']['App']['ListHostMergeRequests'](arg1);
+}
+
 export function ListHostProjects() {
   return window['go']['main']['App']['ListHostProjects']();
+}
+
+export function MergeHostMergeRequest(arg1, arg2) {
+  return window['go']['main']['App']['MergeHostMergeRequest'](arg1, arg2);
 }
 
 export function PreviewVersion(arg1, arg2) {
