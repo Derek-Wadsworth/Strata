@@ -996,6 +996,94 @@ textarea {
   color: var(--ink-faint);
 }
 
+/* Conflict resolution */
+.mr-conflict-file {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.mr-conflict-path {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+.mr-hunk {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-raised);
+}
+
+.mr-hunk-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mr-hunk-side {
+  min-width: 0;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.mr-hunk-target {
+  background: var(--del-bg);
+}
+
+.mr-hunk-source {
+  background: var(--add-bg);
+}
+
+.mr-hunk-label {
+  padding: 3px 8px;
+  font-size: 11px;
+  color: var(--ink-soft);
+  border-bottom: 1px solid var(--line);
+}
+
+.mr-hunk-side pre {
+  margin: 0;
+  padding: 6px 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.mr-hunk-empty {
+  color: var(--ink-faint);
+  font-style: italic;
+}
+
+.mr-hunk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mr-hunk-actions .active {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+
+.mr-hunk-edit {
+  width: 100%;
+  resize: vertical;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.mr-hunk-edit.hidden {
+  display: none;
+}
+
 .mr-comments {
   display: flex;
   flex-direction: column;

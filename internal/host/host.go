@@ -19,6 +19,7 @@ var (
 	ErrForbidden     = errors.New("you do not have permission for this action")
 	ErrMergeConflict = errors.New("merge conflict: resolve it in your branch, then try again")
 	ErrMRClosed      = errors.New("merge request is not open")
+	ErrConflictStale = errors.New("the branches changed since these conflicts were loaded; reload them and try again")
 )
 
 // ProviderKind identifies a host implementation.
@@ -79,6 +80,62 @@ type MRComment struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+// Conflict file kinds.
+const (
+	ConflictText  = "text"  // resolve hunk by hunk
+	ConflictWhole = "whole" // resolve by keeping one side's whole file (binary, or deleted on one side)
+)
+
+// ConflictReport lists what blocks a merge request from merging cleanly.
+// Source and Target are the branch heads it was computed from; send them back
+// when resolving so a stale resolution is rejected.
+type ConflictReport struct {
+	Source string         `json:"source"`
+	Target string         `json:"target"`
+	Clean  bool           `json:"clean"`
+	Files  []ConflictFile `json:"files"`
+}
+
+// ConflictFile is one conflicted path.
+type ConflictFile struct {
+	Path          string         `json:"path"`
+	Kind          string         `json:"kind"`             // ConflictText or ConflictWhole
+	Reason        string         `json:"reason,omitempty"` // whole files: binary | delete-vs-modify | other
+	TargetHasFile bool           `json:"targetHasFile"`
+	SourceHasFile bool           `json:"sourceHasFile"`
+	Hunks         []ConflictHunk `json:"hunks"`
+}
+
+// ConflictHunk is one conflicting region of a text file. Each side is the
+// lines that side has there, joined by newlines (empty when that side removed them).
+type ConflictHunk struct {
+	Index  int    `json:"index"`
+	Target string `json:"target"`
+	Source string `json:"source"`
+}
+
+// ResolveInput resolves every conflicted file of a merge request.
+type ResolveInput struct {
+	Source string           `json:"source"`
+	Target string           `json:"target"`
+	Files  []FileResolution `json:"files"`
+}
+
+// FileResolution resolves one file. Text files give one HunkChoice per hunk, in
+// order. Whole-file conflicts give Side ("target" or "source"); a side without
+// the file means the file is deleted.
+type FileResolution struct {
+	Path  string       `json:"path"`
+	Side  string       `json:"side,omitempty"`
+	Hunks []HunkChoice `json:"hunks,omitempty"`
+}
+
+// HunkChoice picks how to resolve one hunk: target, source, both, or custom (with Text).
+type HunkChoice struct {
+	Choice string `json:"choice"`
+	Text   string `json:"text,omitempty"`
+}
+
 // Credentials are used to sign in (password or token).
 type Credentials struct {
 	Username string
@@ -108,6 +165,8 @@ type Provider interface {
 	GetMergeRequest(ctx context.Context, token, project string, number int) (MergeRequest, error)
 	MergeRequestDiff(ctx context.Context, token, project string, number int) (string, error)
 	MergeMergeRequest(ctx context.Context, token, project string, number int) (MergeRequest, error)
+	MergeRequestConflicts(ctx context.Context, token, project string, number int) (ConflictReport, error)
+	ResolveMergeRequest(ctx context.Context, token, project string, number int, in ResolveInput) (MergeRequest, error)
 	ListMRComments(ctx context.Context, token, project string, number int) ([]MRComment, error)
 	AddMRComment(ctx context.Context, token, project string, number int, clientID, body string) (MRComment, error)
 }

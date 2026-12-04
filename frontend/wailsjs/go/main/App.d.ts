@@ -36,6 +36,8 @@ export function GetHostAccount():Promise<main.HostAccountInfo>;
 
 export function GetHostMergeRequest(arg1:string,arg2:number):Promise<host.MergeRequest>;
 
+export function GetHostMergeRequestConflicts(arg1:string,arg2:number):Promise<host.ConflictReport>;
+
 export function GetHostMergeRequestDiff(arg1:string,arg2:number):Promise<string>;
 
 export function GetSyncStatus():Promise<main.SyncStatusInfo>;
@@ -85,6 +87,8 @@ export function MergeHostMergeRequest(arg1:string,arg2:number):Promise<host.Merg
 export function PreviewVersion(arg1:string,arg2:number):Promise<main.PreviewInfo>;
 
 export function RemoveFile(arg1:string):Promise<void>;
+
+export function ResolveHostMergeRequest(arg1:string,arg2:number,arg3:host.ResolveInput):Promise<host.MergeRequest>;
 
 export function RestoreVersion(arg1:string,arg2:number):Promise<main.RestoreInfo>;
 

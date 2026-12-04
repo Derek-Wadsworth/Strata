@@ -116,6 +116,25 @@ func (c *Client) HostMergeMR(ctx context.Context, project string, number int) (h
 	return p.MergeMergeRequest(ctx, token, project, number)
 }
 
+// HostMRConflicts lists the conflicts blocking a merge request.
+func (c *Client) HostMRConflicts(ctx context.Context, project string, number int) (host.ConflictReport, error) {
+	p, token, err := c.account.Provider()
+	if err != nil {
+		return host.ConflictReport{}, err
+	}
+	return p.MergeRequestConflicts(ctx, token, project, number)
+}
+
+// HostResolveMR sends conflict resolutions. The input carries the branch heads
+// from the report; host.ErrConflictStale means they moved and the conflicts must be reloaded.
+func (c *Client) HostResolveMR(ctx context.Context, project string, number int, in host.ResolveInput) (host.MergeRequest, error) {
+	p, token, err := c.account.Provider()
+	if err != nil {
+		return host.MergeRequest{}, err
+	}
+	return p.ResolveMergeRequest(ctx, token, project, number, in)
+}
+
 // HostListMRComments returns comments on a merge request.
 func (c *Client) HostListMRComments(ctx context.Context, project string, number int) ([]host.MRComment, error) {
 	p, token, err := c.account.Provider()

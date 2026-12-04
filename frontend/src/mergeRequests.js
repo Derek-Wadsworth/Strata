@@ -10,6 +10,8 @@ import {
   ListHostMRComments,
   AddHostMRComment,
   MergeHostMergeRequest,
+  GetHostMergeRequestConflicts,
+  ResolveHostMergeRequest,
 } from "../wailsjs/go/main/App.js";
 
 const $ = (id) => document.getElementById(id);
@@ -43,6 +45,50 @@ export function renderDiffHTML(diffText) {
     .map((line) => `<div class="mr-diff-line ${diffLineClass(line)}">${escapeHtml(line) || " "}</div>`)
     .join("");
 }
+
+/**
+ * Conflict picks mirror report.files: a text file has one pick per hunk
+ * ({ choice: "target"|"source"|"both"|"custom", text }), a whole-file conflict has
+ * one side string ("target" | "source"). null means "not chosen yet".
+ */
+export function emptyPicks(report) {
+  return (report.files || []).map((f) => (f.kind === "text" ? (f.hunks || []).map(() => null) : null));
+}
+
+/** How many conflicts still have no choice. */
+export function countUnresolved(picks) {
+  let n = 0;
+  for (const p of picks) {
+    if (Array.isArray(p)) n += p.filter((h) => h == null).length;
+    else if (p == null) n += 1;
+  }
+  return n;
+}
+
+/** Total number of choices needed (hunks plus whole-file conflicts). */
+export function countChoices(picks) {
+  return picks.reduce((sum, p) => sum + (Array.isArray(p) ? p.length : 1), 0);
+}
+
+/** Builds the payload for ResolveHostMergeRequest. Returns null while choices are missing. */
+export function buildResolveInput(report, picks) {
+  if (countUnresolved(picks) > 0) return null;
+  const files = (report.files || []).map((f, i) =>
+    f.kind === "text"
+      ? {
+          path: f.path,
+          hunks: picks[i].map((p) => ({ choice: p.choice, text: p.choice === "custom" ? p.text || "" : "" })),
+        }
+      : { path: f.path, side: picks[i] }
+  );
+  return { source: report.source, target: report.target, files };
+}
+
+const WHOLE_REASONS = {
+  binary: "Binary file changed on both branches.",
+  "delete-vs-modify": "Deleted on one branch and changed on the other.",
+  other: "This file can't be merged line by line.",
+};
 
 export function formatWhen(iso) {
   if (!iso) return "";
@@ -209,6 +255,10 @@ function detailHTML(mr, diff, comments) {
   const mergeBtn = open
     ? `<button type="button" class="btn btn-primary" id="mr-merge-btn" ${mr.mergeable ? "" : "disabled"}>Merge</button>`
     : "";
+  const resolveBtn =
+    open && !mr.mergeable
+      ? `<button type="button" class="btn btn-secondary" id="mr-resolve-btn">Resolve conflicts</button>`
+      : "";
   return `
     <div class="mr-meta">
       <div class="mr-item-main">
@@ -218,7 +268,7 @@ function detailHTML(mr, diff, comments) {
       </div>
       <div class="file-path">${escapeHtml(mr.sourceBranch)} â†’ ${escapeHtml(mr.targetBranch)} Â· ${escapeHtml(mr.author)} Â· ${escapeHtml(formatWhen(mr.createdAt))}</div>
       ${mr.description ? `<p class="mr-desc">${escapeHtml(mr.description)}</p>` : ""}
-      <div class="team-toolbar">${mergeBtn}</div>
+      <div class="team-toolbar">${mergeBtn}${resolveBtn}</div>
     </div>
     <h3 class="mr-section">Changes</h3>
     <div class="mr-diff">${renderDiffHTML(diff)}</div>
@@ -244,6 +294,8 @@ function detailHTML(mr, diff, comments) {
 }
 
 function bindDetail(mr, number) {
+  const resolveBtn = $("mr-resolve-btn");
+  if (resolveBtn) resolveBtn.addEventListener("click", () => showConflicts(number));
   const mergeBtn = $("mr-merge-btn");
   if (mergeBtn) {
     mergeBtn.addEventListener("click", async () => {
@@ -270,6 +322,157 @@ function bindDetail(mr, number) {
       showDetail(number);
     } catch (err) {
       state.toast(String(err));
+    }
+  });
+}
+
+/* ———————————————————— Conflict resolution ———————————————————— */
+
+async function showConflicts(number) {
+  setBody(`${headerHTML(`Resolve conflicts · !${number}`)}<div id="mr-conflict-body"><p class="team-hint">Loading…</p></div>`);
+  bindBack(() => showDetail(number));
+  const body = $("mr-conflict-body");
+  try {
+    const [mr, report] = await Promise.all([
+      GetHostMergeRequest(state.project.slug, number),
+      GetHostMergeRequestConflicts(state.project.slug, number),
+    ]);
+    if (report.clean || !(report.files || []).length) {
+      body.innerHTML = `<div class="history-empty">No conflicts left. You can merge now.</div>`;
+      return;
+    }
+    renderConflicts(body, number, mr, report);
+  } catch (err) {
+    body.innerHTML = `<div class="history-empty">${escapeHtml(String(err))}</div>`;
+  }
+}
+
+function sideText(text) {
+  return text === "" ? `<span class="mr-hunk-empty">(no lines on this side)</span>` : escapeHtml(text);
+}
+
+function hunkHTML(fileIdx, hunkIdx, hunk, mr) {
+  return `<div class="mr-hunk" data-file="${fileIdx}" data-hunk="${hunkIdx}">
+      <div class="mr-hunk-sides">
+        <div class="mr-hunk-side mr-hunk-target">
+          <div class="mr-hunk-label">${escapeHtml(mr.targetBranch)} (target)</div>
+          <pre>${sideText(hunk.target)}</pre>
+        </div>
+        <div class="mr-hunk-side mr-hunk-source">
+          <div class="mr-hunk-label">${escapeHtml(mr.sourceBranch)} (source)</div>
+          <pre>${sideText(hunk.source)}</pre>
+        </div>
+      </div>
+      <div class="mr-hunk-actions">
+        <button type="button" class="btn btn-secondary btn-sm" data-choice="target">Keep target</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-choice="source">Keep source</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-choice="both">Keep both</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-choice="custom">Edit…</button>
+      </div>
+      <textarea class="mr-hunk-edit hidden" rows="4" spellcheck="false"></textarea>
+    </div>`;
+}
+
+function wholeFileHTML(fileIdx, file) {
+  const targetLabel = file.targetHasFile ? "Keep target's version" : "Delete the file (target has none)";
+  const sourceLabel = file.sourceHasFile ? "Keep source's version" : "Delete the file (source has none)";
+  return `<div class="mr-hunk" data-file="${fileIdx}">
+      <p class="team-hint">${escapeHtml(WHOLE_REASONS[file.reason] || WHOLE_REASONS.other)}</p>
+      <div class="mr-hunk-actions">
+        <button type="button" class="btn btn-secondary btn-sm" data-choice="target">${escapeHtml(targetLabel)}</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-choice="source">${escapeHtml(sourceLabel)}</button>
+      </div>
+    </div>`;
+}
+
+function renderConflicts(body, number, mr, report) {
+  const picks = emptyPicks(report);
+  const total = countChoices(picks);
+
+  body.innerHTML = `
+    <p class="team-hint">Choose how to resolve each conflict. Saving adds a commit to
+      <strong>${escapeHtml(mr.sourceBranch)}</strong> that merges in <strong>${escapeHtml(mr.targetBranch)}</strong>,
+      and then the merge request can be merged.</p>
+    ${report.files
+      .map((file, i) => {
+        const inner =
+          file.kind === "text"
+            ? file.hunks.map((h, j) => hunkHTML(i, j, h, mr)).join("")
+            : wholeFileHTML(i, file);
+        return `<div class="mr-conflict-file"><h3 class="mr-conflict-path">${escapeHtml(file.path)}</h3>${inner}</div>`;
+      })
+      .join("")}
+    <div class="team-toolbar">
+      <button type="button" class="btn btn-primary" id="mr-resolve-save" disabled>Resolve and commit</button>
+      <span class="team-hint" id="mr-resolve-progress"></span>
+    </div>`;
+
+  const saveBtn = $("mr-resolve-save");
+  const progress = $("mr-resolve-progress");
+  const refresh = () => {
+    const left = countUnresolved(picks);
+    saveBtn.disabled = left > 0;
+    progress.textContent = left > 0 ? `${total - left} of ${total} chosen` : "All conflicts chosen";
+  };
+  refresh();
+
+  const locate = (el) => {
+    const box = el.closest(".mr-hunk");
+    return {
+      box,
+      file: Number(box.dataset.file),
+      hunk: box.dataset.hunk === undefined ? null : Number(box.dataset.hunk),
+    };
+  };
+
+  body.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-choice]");
+    if (!btn) return;
+    const { box, file, hunk } = locate(btn);
+    const choice = btn.dataset.choice;
+    box.querySelectorAll("[data-choice]").forEach((b) => {
+      b.classList.toggle("active", b === btn);
+    });
+    if (hunk === null) {
+      picks[file] = choice;
+    } else {
+      const edit = box.querySelector(".mr-hunk-edit");
+      const prev = picks[file][hunk];
+      if (choice === "custom") {
+        // Start the editor from the target's lines unless the user already typed something.
+        if (!prev || prev.choice !== "custom") edit.value = report.files[file].hunks[hunk].target;
+        picks[file][hunk] = { choice, text: edit.value };
+      } else {
+        picks[file][hunk] = { choice, text: "" };
+      }
+      edit.classList.toggle("hidden", choice !== "custom");
+    }
+    refresh();
+  });
+
+  body.addEventListener("input", (e) => {
+    if (!e.target.classList.contains("mr-hunk-edit")) return;
+    const { file, hunk } = locate(e.target);
+    picks[file][hunk] = { choice: "custom", text: e.target.value };
+  });
+
+  saveBtn.addEventListener("click", async () => {
+    const input = buildResolveInput(report, picks);
+    if (!input) {
+      state.toast("Choose a resolution for every conflict first");
+      return;
+    }
+    saveBtn.disabled = true;
+    try {
+      await ResolveHostMergeRequest(state.project.slug, number, input);
+      state.toast("Conflicts resolved. The merge request is ready to merge.");
+      showDetail(number);
+    } catch (err) {
+      const msg = String(err);
+      state.toast(msg);
+      // If the branches moved, the choices no longer match; reload the conflicts.
+      if (msg.includes("changed since")) showConflicts(number);
+      else saveBtn.disabled = false;
     }
   });
 }

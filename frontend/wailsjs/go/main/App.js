@@ -58,6 +58,10 @@ export function GetHostMergeRequest(arg1, arg2) {
   return window['go']['main']['App']['GetHostMergeRequest'](arg1, arg2);
 }
 
+export function GetHostMergeRequestConflicts(arg1, arg2) {
+  return window['go']['main']['App']['GetHostMergeRequestConflicts'](arg1, arg2);
+}
+
 export function GetHostMergeRequestDiff(arg1, arg2) {
   return window['go']['main']['App']['GetHostMergeRequestDiff'](arg1, arg2);
 }
@@ -156,6 +160,10 @@ export function PreviewVersion(arg1, arg2) {
 
 export function RemoveFile(arg1) {
   return window['go']['main']['App']['RemoveFile'](arg1);
+}
+
+export function ResolveHostMergeRequest(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ResolveHostMergeRequest'](arg1, arg2, arg3);
 }
 
 export function RestoreVersion(arg1, arg2) {

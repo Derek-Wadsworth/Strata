@@ -379,6 +379,10 @@ func (s *Server) routeMRs(w http.ResponseWriter, r *http.Request, slug string, r
 		s.mrDiff(w, r, slug, rest[0])
 	case len(rest) == 2 && rest[1] == "merge" && r.Method == http.MethodPost:
 		s.mergeMR(w, r, slug, rest[0])
+	case len(rest) == 2 && rest[1] == "conflicts" && r.Method == http.MethodGet:
+		s.mrConflicts(w, r, slug, rest[0])
+	case len(rest) == 2 && rest[1] == "resolve" && r.Method == http.MethodPost:
+		s.resolveMR(w, r, slug, rest[0])
 	case len(rest) == 2 && rest[1] == "comments" && r.Method == http.MethodGet:
 		s.listComments(w, r, slug, rest[0])
 	case len(rest) == 2 && rest[1] == "comments" && r.Method == http.MethodPost:

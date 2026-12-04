@@ -20,6 +20,8 @@ const hostMRUsage = `usage:
   strata host mr diff <slug> <number>
   strata host mr comments <slug> <number>
   strata host mr comment <slug> <number> <body...>
+  strata host mr conflicts <slug> <number>
+  strata host mr resolve <slug> <number> --take target|source
   strata host mr merge <slug> <number>`
 
 // runHostMember handles "strata host member add <slug> <username>".
@@ -160,6 +162,44 @@ func runHostMR(args []string) error {
 			fmt.Printf("commented on !%d\n", number)
 			return nil
 		})
+	case "conflicts":
+		slug, number, err := parseHostMRArgs(args, "conflicts")
+		if err != nil {
+			return err
+		}
+		return withClient(nil, func(c *api.Client) error {
+			rep, err := c.HostMRConflicts(ctx, slug, number)
+			if err != nil {
+				return err
+			}
+			printConflicts(rep)
+			return nil
+		})
+	case "resolve":
+		if len(args) != 5 || args[3] != "--take" || (args[4] != "target" && args[4] != "source") {
+			return errors.New("usage: strata host mr resolve <slug> <number> --take target|source\n" +
+				"(edit individual hunks in the Strata app)")
+		}
+		number, err := parseMRNumber(args[2])
+		if err != nil {
+			return err
+		}
+		return withClient(nil, func(c *api.Client) error {
+			rep, err := c.HostMRConflicts(ctx, args[1], number)
+			if err != nil {
+				return err
+			}
+			if rep.Clean {
+				fmt.Println("no conflicts")
+				return nil
+			}
+			mr, err := c.HostResolveMR(ctx, args[1], number, takeSide(rep, args[4]))
+			if err != nil {
+				return err
+			}
+			fmt.Printf("resolved %d file(s) taking %s; !%d mergeable: %t\n", len(rep.Files), args[4], mr.Number, mr.Mergeable)
+			return nil
+		})
 	case "merge":
 		slug, number, err := parseHostMRArgs(args, "merge")
 		if err != nil {
@@ -180,6 +220,52 @@ func runHostMR(args []string) error {
 	default:
 		return fmt.Errorf("unknown mr command %q\n\n%s", args[0], hostMRUsage)
 	}
+}
+
+// takeSide builds a resolution that keeps one side everywhere: every hunk of
+// every text file, and the whole file for binary and delete-vs-modify conflicts.
+func takeSide(rep host.ConflictReport, side string) host.ResolveInput {
+	in := host.ResolveInput{Source: rep.Source, Target: rep.Target}
+	for _, f := range rep.Files {
+		fr := host.FileResolution{Path: f.Path}
+		if f.Kind == host.ConflictText {
+			for range f.Hunks {
+				fr.Hunks = append(fr.Hunks, host.HunkChoice{Choice: side})
+			}
+		} else {
+			fr.Side = side
+		}
+		in.Files = append(in.Files, fr)
+	}
+	return in
+}
+
+func printConflicts(rep host.ConflictReport) {
+	if rep.Clean {
+		fmt.Println("no conflicts")
+		return
+	}
+	for _, f := range rep.Files {
+		if f.Kind != host.ConflictText {
+			fmt.Printf("%s  (whole file: %s)\n", f.Path, f.Reason)
+			continue
+		}
+		fmt.Printf("%s  (%d conflict(s))\n", f.Path, len(f.Hunks))
+		for _, h := range f.Hunks {
+			fmt.Printf("  #%d\n    target:\n%s\n    source:\n%s\n", h.Index+1, indentLines(h.Target), indentLines(h.Source))
+		}
+	}
+}
+
+func indentLines(s string) string {
+	if s == "" {
+		return "      (no lines)"
+	}
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = "      " + l
+	}
+	return strings.Join(lines, "\n")
 }
 
 // parseHostMRArgs expects: <cmd> <slug> <number>.

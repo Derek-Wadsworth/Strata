@@ -154,6 +154,29 @@ func (c *Client) MergeMergeRequest(ctx context.Context, token, project string, n
 	return mr, nil
 }
 
+func (c *Client) MergeRequestConflicts(ctx context.Context, token, project string, number int) (host.ConflictReport, error) {
+	var rep host.ConflictReport
+	if err := c.do(ctx, http.MethodGet, mrPath(project, number)+"/conflicts", token, nil, &rep); err != nil {
+		return host.ConflictReport{}, err
+	}
+	if rep.Files == nil {
+		rep.Files = []host.ConflictFile{}
+	}
+	return rep, nil
+}
+
+func (c *Client) ResolveMergeRequest(ctx context.Context, token, project string, number int, in host.ResolveInput) (host.MergeRequest, error) {
+	body, err := json.Marshal(in)
+	if err != nil {
+		return host.MergeRequest{}, err
+	}
+	var mr host.MergeRequest
+	if err := c.do(ctx, http.MethodPost, mrPath(project, number)+"/resolve", token, body, &mr); err != nil {
+		return host.MergeRequest{}, err
+	}
+	return mr, nil
+}
+
 func (c *Client) ListMRComments(ctx context.Context, token, project string, number int) ([]host.MRComment, error) {
 	var out struct {
 		Comments []host.MRComment `json:"comments"`
@@ -256,6 +279,10 @@ func statusError(status int, method, path string, data []byte) error {
 			return host.ErrMergeConflict
 		case "mr_closed":
 			return host.ErrMRClosed
+		case "stale_conflicts":
+			return host.ErrConflictStale
+		case "not_conflicted":
+			return fmt.Errorf("this merge request has no conflicts to resolve")
 		}
 		return host.ErrAlreadyExists
 	}

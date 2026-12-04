@@ -814,6 +814,23 @@ func (a *App) MergeHostMergeRequest(slug string, number int) (host.MergeRequest,
 	return a.client.HostMergeMR(a.hostCtx(), slug, number)
 }
 
+// GetHostMergeRequestConflicts lists the conflicts blocking a merge request.
+func (a *App) GetHostMergeRequestConflicts(slug string, number int) (host.ConflictReport, error) {
+	if a.client == nil {
+		return host.ConflictReport{}, fmt.Errorf("app not ready")
+	}
+	return a.client.HostMRConflicts(a.hostCtx(), slug, number)
+}
+
+// ResolveHostMergeRequest sends conflict resolutions chosen in the app. The input
+// must carry the source and target heads from GetHostMergeRequestConflicts.
+func (a *App) ResolveHostMergeRequest(slug string, number int, input host.ResolveInput) (host.MergeRequest, error) {
+	if a.client == nil {
+		return host.MergeRequest{}, fmt.Errorf("app not ready")
+	}
+	return a.client.HostResolveMR(a.hostCtx(), slug, number, input)
+}
+
 // ListHostMRComments returns comments on a merge request.
 func (a *App) ListHostMRComments(slug string, number int) ([]host.MRComment, error) {
 	if a.client == nil {
