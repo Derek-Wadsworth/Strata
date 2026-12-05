@@ -37,6 +37,7 @@ import {
 } from "../wailsjs/go/main/App.js";
 import { openProjectMRs, closeProjectMRs } from "./mergeRequests.js";
 import { openProjectRuns } from "./workflowRuns.js";
+import { renderActivityFeed } from "./activity.js";
 import { EventsOn } from "../wailsjs/runtime/runtime.js";
 import { laneOf, versionsOnBranch, versionVisibleOnBranch } from "./branches.js";
 import {
@@ -1818,6 +1819,7 @@ async function refreshHostTeam() {
     signin.classList.add("hidden");
     projectsWrap.classList.remove("hidden");
     signoutBtn.disabled = false;
+    renderActivityFeed($("host-activity")).catch(() => {});
     const list = (await ListHostProjects().catch(() => [])) || [];
     const ul = $("host-project-list");
     if (!list.length) {

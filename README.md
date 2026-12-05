@@ -115,6 +115,8 @@ go run ./cmd/strata host mr merge demo 2 --squash
 go run ./cmd/strata host run list demo
 go run ./cmd/strata host run log demo 1
 go run ./cmd/strata host run rerun demo 1
+go run ./cmd/strata host activity
+go run ./cmd/strata host activity demo --limit 20
 ```
 
 Example workflow (`.strata/workflows/ci.yml`):
@@ -138,6 +140,8 @@ Merge requests merge on the host with fast-forward or a merge commit by default.
 
 **Actions / CI (M23).** Workflows are YAML files in `.strata/workflows/`. A push to the bare repo writes a notice the host picks up; opening or updating a merge request also starts matching workflows. The host checks out the commit, runs each step's shell command, and stores status plus a plain-text log. `required: true` on a `merge_request` workflow blocks merge until that workflow has passed on the source commit. The Team tab's **Actions** button lists runs and shows logs; the CLI has `strata host run list|show|log|rerun`. This is a local runner on the host process — not a multi-machine fleet.
 
+**Activity (M24).** The host records pushes, MR open/comment/merge, and check pass/fail. The Team tab shows a feed across your projects; `strata host activity [slug]` lists the same events. Non-members never see another project's activity.
+
 ### Desktop GUI (Wails)
 
 ```bash
@@ -154,9 +158,9 @@ UI mockups: `docs/mockups/`.
 
 ## Status
 
-**Built:** … → host sign-in & projects (M20) → merge requests & comments (M21) → conflict resolution (M22) → actions / CI (M23) → **squash merges**: optional single-parent landing via Team tab “Squash and merge” or `strata host mr merge --squash`.
+**Built:** … → host (M20) → merge requests (M21) → conflicts (M22) → actions/CI (M23) → squash merges → **activity feed (M24)**: pushes, MR open/comment/merge, and check pass/fail in the Team tab and `strata host activity`.
 
-**Next:** still open — notifications/activity (M24-ish), or hardening the runner (timeouts, secrets, remote agents). Still no project web UI.
+**Next:** still open — runner hardening (timeouts, secrets, remote agents), or unread/notification badges. Still no project web UI.
 
 **Note:** Strata-local SQLite branches exist from an earlier experiment. The current design treats Git as the only branch model; that local branch UI will be retired as Git integration lands.
 

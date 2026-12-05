@@ -165,12 +165,17 @@ func (r *runner) execute(id int64) {
 		}
 	}
 	status := host.RunPassed
+	kind := host.ActivityCheckPassed
 	tail := "\n==> passed\n"
 	if !ok {
 		status = host.RunFailed
+		kind = host.ActivityCheckFailed
 		tail = "\n==> failed\n"
 	}
 	_ = r.server.db.finishRun(id, status, tail)
+	r.server.recordActivity(projectID, kind, "",
+		fmt.Sprintf("%s %s on %s", run.Workflow, status, run.Ref),
+		fmt.Sprintf("#%d", id), run.CommitSHA)
 }
 
 func shortSHA(sha string) string {

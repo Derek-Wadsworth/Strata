@@ -826,7 +826,7 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  max-width: 420px;
+  max-width: 640px;
 }
 
 .team-hint {
@@ -875,6 +875,64 @@ textarea {
   flex-wrap: wrap;
   gap: 6px;
   justify-content: flex-end;
+}
+
+.activity-panel {
+  max-width: 640px;
+  margin-bottom: 8px;
+}
+
+.host-activity {
+  max-height: 220px;
+  overflow: auto;
+}
+
+.activity-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.activity-item {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.activity-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.activity-summary {
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.activity-push,
+.activity-mr_opened {
+  color: var(--blue);
+  border-color: var(--blue-border);
+}
+
+.activity-mr_merged,
+.activity-check_passed {
+  color: var(--green);
+  border-color: var(--green);
+}
+
+.activity-check_failed {
+  color: var(--red);
+  border-color: var(--red);
+}
+
+.activity-mr_commented {
+  color: var(--ink-soft);
 }
 
 /* Merge requests (Team tab) */

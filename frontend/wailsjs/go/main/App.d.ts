@@ -80,6 +80,8 @@ export function ListFiles():Promise<Array<main.FileInfo>>;
 
 export function ListGitBranches(arg1:string):Promise<Array<string>>;
 
+export function ListHostActivity(arg1:string,arg2:number):Promise<Array<host.ActivityEvent>>;
+
 export function ListHostMRComments(arg1:string,arg2:number):Promise<Array<host.MRComment>>;
 
 export function ListHostMergeRequests(arg1:string):Promise<api.HostMRList>;

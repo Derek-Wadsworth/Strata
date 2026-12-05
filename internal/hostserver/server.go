@@ -71,6 +71,7 @@ func New(opts Options) (*Server, error) {
 	mux.HandleFunc("/v1/me", s.handleMe)
 	mux.HandleFunc("/v1/projects", s.handleProjects)
 	mux.HandleFunc("/v1/projects/", s.handleProjectRoutes)
+	mux.HandleFunc("/v1/activity", s.handleActivity)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
@@ -334,6 +335,8 @@ func (s *Server) handleProjectRoutes(w http.ResponseWriter, r *http.Request) {
 		s.getProject(w, r, slug)
 	case len(parts) == 2 && parts[1] == "members" && r.Method == http.MethodPost:
 		s.addMember(w, r, slug)
+	case len(parts) == 2 && parts[1] == "activity" && r.Method == http.MethodGet:
+		s.projectActivity(w, r, slug)
 	case len(parts) >= 2 && parts[1] == "mrs":
 		s.routeMRs(w, r, slug, parts[2:])
 	case len(parts) >= 2 && parts[1] == "runs":
@@ -493,9 +496,16 @@ func (s *Server) createMR(w http.ResponseWriter, r *http.Request, slug string) {
 		return
 	}
 	// Kick merge_request workflows for the source tip.
-	if src, err := branchSHA(s.repoPath(p.Slug), in.Source); err == nil && src != "" {
-		_, _ = s.enqueueEvent(p.ID, "merge_request", in.Source, src)
+	src := ""
+	if sha, err := branchSHA(s.repoPath(p.Slug), in.Source); err == nil {
+		src = sha
+		if src != "" {
+			_, _ = s.enqueueEvent(p.ID, "merge_request", in.Source, src)
+		}
 	}
+	s.recordActivity(p.ID, host.ActivityMROpened, user.Username,
+		fmt.Sprintf("%s opened !%d: %s", user.Username, number, in.Title),
+		fmt.Sprintf("!%d", number), src)
 	writeJSON(w, http.StatusCreated, s.view(p, rec))
 }
 
@@ -576,7 +586,7 @@ func (s *Server) mrDiff(w http.ResponseWriter, r *http.Request, slug, rawNumber 
 // commit on the target (single parent). A conflict returns 409 and leaves
 // the target untouched.
 func (s *Server) mergeMR(w http.ResponseWriter, r *http.Request, slug, rawNumber string) {
-	_, p, _, ok := s.member(w, r, slug)
+	user, p, _, ok := s.member(w, r, slug)
 	if !ok {
 		return
 	}
@@ -636,6 +646,13 @@ func (s *Server) mergeMR(w http.ResponseWriter, r *http.Request, slug, rawNumber
 		writeErr(w, http.StatusInternalServerError, "", err.Error())
 		return
 	}
+	how := "merged"
+	if req.Squash {
+		how = "squash-merged"
+	}
+	s.recordActivity(p.ID, host.ActivityMRMerged, user.Username,
+		fmt.Sprintf("%s %s !%d into %s", user.Username, how, n, rec.mr.TargetBranch),
+		fmt.Sprintf("!%d", n), result)
 	updated, err := s.db.getMR(p.ID, n)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "", err.Error())
@@ -771,10 +788,15 @@ func (s *Server) addComment(w http.ResponseWriter, r *http.Request, slug, rawNum
 		writeErr(w, http.StatusNotFound, "", "merge request not found")
 		return
 	}
-	cm, err := s.db.addComment(rec.id, user.ID, strings.TrimSpace(req.ClientID), body)
+	cm, created, err := s.db.addComment(rec.id, user.ID, strings.TrimSpace(req.ClientID), body)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "", err.Error())
 		return
+	}
+	if created {
+		s.recordActivity(p.ID, host.ActivityMRCommented, user.Username,
+			fmt.Sprintf("%s commented on !%d", user.Username, n),
+			fmt.Sprintf("!%d", n), "")
 	}
 	writeJSON(w, http.StatusCreated, cm)
 }

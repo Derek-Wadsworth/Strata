@@ -149,6 +149,28 @@ const (
 	RunFailed  = "failed"
 )
 
+// Activity event kinds (shown in the Team feed).
+const (
+	ActivityPush         = "push"
+	ActivityMROpened     = "mr_opened"
+	ActivityMRCommented  = "mr_commented"
+	ActivityMRMerged     = "mr_merged"
+	ActivityCheckPassed  = "check_passed"
+	ActivityCheckFailed  = "check_failed"
+)
+
+// ActivityEvent is one row in the project activity feed.
+type ActivityEvent struct {
+	ID        int64     `json:"id"`
+	Project   string    `json:"project"` // slug
+	Kind      string    `json:"kind"`
+	Actor     string    `json:"actor"`
+	Summary   string    `json:"summary"`
+	Ref       string    `json:"ref,omitempty"`       // branch, !N, run id, …
+	CommitSHA string    `json:"commitSha,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
 // WorkflowRun is one execution of a .strata/workflows file on a commit.
 type WorkflowRun struct {
 	ID         int64     `json:"id"`
@@ -205,6 +227,9 @@ type Provider interface {
 	GetWorkflowRun(ctx context.Context, token, project string, id int64) (WorkflowRun, error)
 	WorkflowRunLog(ctx context.Context, token, project string, id int64) (string, error)
 	RerunWorkflow(ctx context.Context, token, project string, id int64) (WorkflowRun, error)
+
+	// Activity feed across the caller's projects (project filter optional).
+	ListActivity(ctx context.Context, token, project string, limit int) ([]ActivityEvent, error)
 }
 
 // Session is a signed-in connection to a Provider.

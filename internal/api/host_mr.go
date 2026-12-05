@@ -136,6 +136,15 @@ func (c *Client) HostResolveMR(ctx context.Context, project string, number int, 
 	return p.ResolveMergeRequest(ctx, token, project, number, in)
 }
 
+// HostListActivity returns recent activity. project may be empty for all member projects.
+func (c *Client) HostListActivity(ctx context.Context, project string, limit int) ([]host.ActivityEvent, error) {
+	p, token, err := c.account.Provider()
+	if err != nil {
+		return nil, err
+	}
+	return p.ListActivity(ctx, token, project, limit)
+}
+
 // HostListRuns lists workflow runs for a project. commitSHA may be empty.
 func (c *Client) HostListRuns(ctx context.Context, project, commitSHA string) ([]host.WorkflowRun, error) {
 	p, token, err := c.account.Provider()

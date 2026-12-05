@@ -146,6 +146,10 @@ export function ListGitBranches(arg1) {
   return window['go']['main']['App']['ListGitBranches'](arg1);
 }
 
+export function ListHostActivity(arg1, arg2) {
+  return window['go']['main']['App']['ListHostActivity'](arg1, arg2);
+}
+
 export function ListHostMRComments(arg1, arg2) {
   return window['go']['main']['App']['ListHostMRComments'](arg1, arg2);
 }

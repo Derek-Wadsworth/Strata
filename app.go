@@ -832,6 +832,14 @@ func (a *App) ResolveHostMergeRequest(slug string, number int, input host.Resolv
 	return a.client.HostResolveMR(a.hostCtx(), slug, number, input)
 }
 
+// ListHostActivity returns recent host activity. project may be empty for all projects.
+func (a *App) ListHostActivity(project string, limit int) ([]host.ActivityEvent, error) {
+	if a.client == nil {
+		return nil, fmt.Errorf("app not ready")
+	}
+	return a.client.HostListActivity(a.hostCtx(), project, limit)
+}
+
 // ListHostWorkflowRuns lists CI runs for a project. commitSHA may be empty.
 func (a *App) ListHostWorkflowRuns(slug, commitSHA string) ([]host.WorkflowRun, error) {
 	if a.client == nil {

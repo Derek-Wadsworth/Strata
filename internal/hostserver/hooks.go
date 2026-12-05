@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/Derek-Wadsworth/Strata/internal/host"
 )
 
 // pushNotice is written by the post-receive hook when refs update.
@@ -81,6 +83,7 @@ func (s *Server) handlePushNotice(n pushNotice) {
 	if err != nil {
 		return
 	}
+	s.recordActivity(p.ID, host.ActivityPush, "", pushSummary(branch, n.New), branch, n.New)
 	_, _ = s.enqueueEvent(p.ID, "push", branch, n.New)
 
 	// Open merge requests whose source branch was just updated also get MR runs.

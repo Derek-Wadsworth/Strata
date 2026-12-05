@@ -108,6 +108,18 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_workflow_runs_project ON workflow_runs(project_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_workflow_runs_commit ON workflow_runs(project_id, commit_sha, workflow);
+CREATE TABLE IF NOT EXISTS activity_events (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	project_id TEXT NOT NULL REFERENCES projects(id),
+	kind TEXT NOT NULL,
+	actor TEXT NOT NULL DEFAULT '',
+	summary TEXT NOT NULL,
+	ref TEXT NOT NULL DEFAULT '',
+	commit_sha TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_activity_project ON activity_events(project_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_events(id DESC);
 `)
 	if err != nil {
 		return err
@@ -362,15 +374,16 @@ func (s *store) markMerged(id int64, mergeCommit, baseSHA, headSHA string) error
 
 // ---- comments ----
 
-// addComment stores a comment. A repeated clientID returns the original comment.
-func (s *store) addComment(mrID int64, authorID, clientID, body string) (host.MRComment, error) {
+// addComment stores a comment. A repeated clientID returns the original comment
+// with created=false so callers can skip duplicate activity events.
+func (s *store) addComment(mrID int64, authorID, clientID, body string) (host.MRComment, bool, error) {
 	if clientID != "" {
 		existing, err := s.commentByClientID(clientID)
 		if err == nil {
-			return existing, nil
+			return existing, false, nil
 		}
 		if !errors.Is(err, host.ErrNotFound) {
-			return host.MRComment{}, err
+			return host.MRComment{}, false, err
 		}
 	}
 	ts := now()
@@ -382,12 +395,12 @@ func (s *store) addComment(mrID int64, authorID, clientID, body string) (host.MR
 		INSERT INTO mr_comments(mr_id, author_id, client_id, body, created_at) VALUES (?,?,?,?,?)`,
 		mrID, authorID, cid, body, ts)
 	if err != nil {
-		return host.MRComment{}, err
+		return host.MRComment{}, false, err
 	}
 	id, _ := res.LastInsertId()
 	var username string
 	if err := s.db.QueryRow(`SELECT username FROM users WHERE id = ?`, authorID).Scan(&username); err != nil {
-		return host.MRComment{}, err
+		return host.MRComment{}, false, err
 	}
 	return host.MRComment{
 		ID:        id,
@@ -395,7 +408,7 @@ func (s *store) addComment(mrID int64, authorID, clientID, body string) (host.MR
 		Author:    username,
 		Body:      body,
 		CreatedAt: parseTime(ts),
-	}, nil
+	}, true, nil
 }
 
 func (s *store) commentByClientID(clientID string) (host.MRComment, error) {
@@ -572,6 +585,73 @@ func (s *store) latestRequiredRuns(projectID, commitSHA string) (map[string]host
 		if _, seen := out[r.Workflow]; !seen {
 			out[r.Workflow] = r
 		}
+	}
+	return out, rows.Err()
+}
+
+// addActivity appends one feed event for a project.
+func (s *store) addActivity(projectID, kind, actor, summary, ref, commitSHA string) error {
+	_, err := s.db.Exec(`
+		INSERT INTO activity_events(project_id, kind, actor, summary, ref, commit_sha, created_at)
+		VALUES (?,?,?,?,?,?,?)`,
+		projectID, kind, actor, summary, ref, commitSHA, now())
+	return err
+}
+
+// listActivity returns recent events. projectID empty = all projects in projectIDs.
+func (s *store) listActivity(projectIDs []string, limit int) ([]host.ActivityEvent, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if len(projectIDs) == 0 {
+		return []host.ActivityEvent{}, nil
+	}
+	placeholders := make([]string, len(projectIDs))
+	args := make([]any, 0, len(projectIDs)+1)
+	for i, id := range projectIDs {
+		placeholders[i] = "?"
+		args = append(args, id)
+	}
+	args = append(args, limit)
+	q := `
+		SELECT a.id, p.slug, a.kind, a.actor, a.summary, a.ref, a.commit_sha, a.created_at
+		FROM activity_events a
+		JOIN projects p ON p.id = a.project_id
+		WHERE a.project_id IN (` + strings.Join(placeholders, ",") + `)
+		ORDER BY a.id DESC
+		LIMIT ?`
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []host.ActivityEvent
+	for rows.Next() {
+		var e host.ActivityEvent
+		var created string
+		if err := rows.Scan(&e.ID, &e.Project, &e.Kind, &e.Actor, &e.Summary, &e.Ref, &e.CommitSHA, &created); err != nil {
+			return nil, err
+		}
+		e.CreatedAt = parseTime(created)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// memberProjectIDs returns every project the user belongs to.
+func (s *store) memberProjectIDs(userID string) ([]string, error) {
+	rows, err := s.db.Query(`SELECT project_id FROM project_members WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
 	}
 	return out, rows.Err()
 }

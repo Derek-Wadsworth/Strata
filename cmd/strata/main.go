@@ -688,7 +688,7 @@ func runGit(args []string) error {
 
 func runHost(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: strata host serve|register|login|logout|whoami|projects|create|clone|member|mr|run ...")
+		return fmt.Errorf("usage: strata host serve|register|login|logout|whoami|projects|create|clone|member|mr|run|activity ...")
 	}
 	switch args[0] {
 	case "serve":
@@ -829,6 +829,8 @@ func runHost(args []string) error {
 		return runHostMR(args[1:])
 	case "run":
 		return runHostRun(args[1:])
+	case "activity":
+		return runHostActivity(args[1:])
 	default:
 		return fmt.Errorf("unknown host command %q", args[0])
 	}

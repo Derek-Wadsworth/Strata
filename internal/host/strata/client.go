@@ -223,6 +223,30 @@ func runPath(project string, id int64) string {
 	return fmt.Sprintf("%s/runs/%d", projectPath(project), id)
 }
 
+func (c *Client) ListActivity(ctx context.Context, token, project string, limit int) ([]host.ActivityEvent, error) {
+	path := "/v1/activity"
+	if project != "" {
+		path = projectPath(project) + "/activity"
+	}
+	q := url.Values{}
+	if limit > 0 {
+		q.Set("limit", fmt.Sprintf("%d", limit))
+	}
+	if enc := q.Encode(); enc != "" {
+		path += "?" + enc
+	}
+	var out struct {
+		Events []host.ActivityEvent `json:"events"`
+	}
+	if err := c.do(ctx, http.MethodGet, path, token, nil, &out); err != nil {
+		return nil, err
+	}
+	if out.Events == nil {
+		return []host.ActivityEvent{}, nil
+	}
+	return out.Events, nil
+}
+
 func (c *Client) ListMRComments(ctx context.Context, token, project string, number int) ([]host.MRComment, error) {
 	var out struct {
 		Comments []host.MRComment `json:"comments"`
