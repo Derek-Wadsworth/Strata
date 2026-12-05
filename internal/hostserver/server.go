@@ -572,7 +572,9 @@ func (s *Server) mrDiff(w http.ResponseWriter, r *http.Request, slug, rawNumber 
 }
 
 // mergeMR merges source into target. Fast-forwards when possible, otherwise
-// creates a merge commit. A conflict returns 409 and leaves the target untouched.
+// creates a merge commit. With {"squash":true} it always lands as one new
+// commit on the target (single parent). A conflict returns 409 and leaves
+// the target untouched.
 func (s *Server) mergeMR(w http.ResponseWriter, r *http.Request, slug, rawNumber string) {
 	_, p, _, ok := s.member(w, r, slug)
 	if !ok {
@@ -582,6 +584,10 @@ func (s *Server) mergeMR(w http.ResponseWriter, r *http.Request, slug, rawNumber
 	if !ok {
 		return
 	}
+	var req struct {
+		Squash bool `json:"squash"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req) // empty / "{}" → squash false
 	rec, err := s.db.getMR(p.ID, n)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "", "merge request not found")
@@ -620,48 +626,10 @@ func (s *Server) mergeMR(w http.ResponseWriter, r *http.Request, slug, rawNumber
 		return
 	}
 
-	var result string
-	contained, err := isAncestor(repo, src, tgt)
+	result, err := s.landMerge(repo, rec, n, src, tgt, req.Squash)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "", err.Error())
+		writeMergeErr(w, err)
 		return
-	}
-	fastForward, err := isAncestor(repo, tgt, src)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "", err.Error())
-		return
-	}
-	switch {
-	case contained:
-		result = tgt
-	case fastForward:
-		if err := updateBranch(repo, rec.mr.TargetBranch, src, tgt); err != nil {
-			writeErr(w, http.StatusConflict, "", "target branch moved; refresh and try again")
-			return
-		}
-		result = src
-	default:
-		tree, clean, err := mergeTree(repo, tgt, src)
-		if err != nil {
-			writeErr(w, http.StatusInternalServerError, "", err.Error())
-			return
-		}
-		if !clean {
-			writeErr(w, http.StatusConflict, "merge_conflict",
-				"branches conflict; resolve in your branch, then try again")
-			return
-		}
-		msg := fmt.Sprintf("Merge %s into %s (!%d): %s", rec.mr.SourceBranch, rec.mr.TargetBranch, n, rec.mr.Title)
-		commit, err := commitTree(repo, tree, tgt, src, msg)
-		if err != nil {
-			writeErr(w, http.StatusInternalServerError, "", err.Error())
-			return
-		}
-		if err := updateBranch(repo, rec.mr.TargetBranch, commit, tgt); err != nil {
-			writeErr(w, http.StatusConflict, "", "target branch moved; refresh and try again")
-			return
-		}
-		result = commit
 	}
 
 	if err := s.db.markMerged(rec.id, result, base, src); err != nil {
@@ -674,6 +642,84 @@ func (s *Server) mergeMR(w http.ResponseWriter, r *http.Request, slug, rawNumber
 		return
 	}
 	writeJSON(w, http.StatusOK, s.view(p, updated))
+}
+
+var (
+	errLandConflict = errors.New("merge_conflict")
+	errLandMoved    = errors.New("target_moved")
+)
+
+// landMerge updates the target branch. When squash is true it always creates a
+// single-parent commit with the merged tree (except when source is already in
+// target). When squash is false it fast-forwards or creates a two-parent merge.
+func (s *Server) landMerge(repo string, rec mrRecord, n int, src, tgt string, squash bool) (string, error) {
+	contained, err := isAncestor(repo, src, tgt)
+	if err != nil {
+		return "", err
+	}
+	if contained {
+		return tgt, nil
+	}
+	if squash {
+		tree, clean, err := mergeTree(repo, tgt, src)
+		if err != nil {
+			return "", err
+		}
+		if !clean {
+			return "", errLandConflict
+		}
+		msg := fmt.Sprintf("%s (!%d)", rec.mr.Title, n)
+		if d := strings.TrimSpace(rec.mr.Description); d != "" {
+			msg += "\n\n" + d
+		}
+		commit, err := commitTreeOne(repo, tree, tgt, msg)
+		if err != nil {
+			return "", err
+		}
+		if err := updateBranch(repo, rec.mr.TargetBranch, commit, tgt); err != nil {
+			return "", errLandMoved
+		}
+		return commit, nil
+	}
+
+	fastForward, err := isAncestor(repo, tgt, src)
+	if err != nil {
+		return "", err
+	}
+	if fastForward {
+		if err := updateBranch(repo, rec.mr.TargetBranch, src, tgt); err != nil {
+			return "", errLandMoved
+		}
+		return src, nil
+	}
+	tree, clean, err := mergeTree(repo, tgt, src)
+	if err != nil {
+		return "", err
+	}
+	if !clean {
+		return "", errLandConflict
+	}
+	msg := fmt.Sprintf("Merge %s into %s (!%d): %s", rec.mr.SourceBranch, rec.mr.TargetBranch, n, rec.mr.Title)
+	commit, err := commitTree(repo, tree, tgt, src, msg)
+	if err != nil {
+		return "", err
+	}
+	if err := updateBranch(repo, rec.mr.TargetBranch, commit, tgt); err != nil {
+		return "", errLandMoved
+	}
+	return commit, nil
+}
+
+func writeMergeErr(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, errLandConflict):
+		writeErr(w, http.StatusConflict, "merge_conflict",
+			"branches conflict; resolve in your branch, then try again")
+	case errors.Is(err, errLandMoved):
+		writeErr(w, http.StatusConflict, "", "target branch moved; refresh and try again")
+	default:
+		writeErr(w, http.StatusInternalServerError, "", err.Error())
+	}
 }
 
 func (s *Server) listComments(w http.ResponseWriter, r *http.Request, slug, rawNumber string) {

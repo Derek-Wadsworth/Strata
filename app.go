@@ -807,11 +807,12 @@ func (a *App) GetHostMergeRequestDiff(slug string, number int) (string, error) {
 }
 
 // MergeHostMergeRequest merges a merge request into its target branch.
-func (a *App) MergeHostMergeRequest(slug string, number int) (host.MergeRequest, error) {
+// When squash is true, the host lands one new commit on the target instead of a merge commit.
+func (a *App) MergeHostMergeRequest(slug string, number int, squash bool) (host.MergeRequest, error) {
 	if a.client == nil {
 		return host.MergeRequest{}, fmt.Errorf("app not ready")
 	}
-	return a.client.HostMergeMR(a.hostCtx(), slug, number)
+	return a.client.HostMergeMR(a.hostCtx(), slug, number, squash)
 }
 
 // GetHostMergeRequestConflicts lists the conflicts blocking a merge request.

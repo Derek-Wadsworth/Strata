@@ -214,6 +214,148 @@ export namespace graph {
 
 export namespace host {
 	
+	export class ConflictHunk {
+	    index: number;
+	    target: string;
+	    source: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ConflictHunk(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.index = source["index"];
+	        this.target = source["target"];
+	        this.source = source["source"];
+	    }
+	}
+	export class ConflictFile {
+	    path: string;
+	    kind: string;
+	    reason?: string;
+	    targetHasFile: boolean;
+	    sourceHasFile: boolean;
+	    hunks: ConflictHunk[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ConflictFile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.kind = source["kind"];
+	        this.reason = source["reason"];
+	        this.targetHasFile = source["targetHasFile"];
+	        this.sourceHasFile = source["sourceHasFile"];
+	        this.hunks = this.convertValues(source["hunks"], ConflictHunk);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class ConflictReport {
+	    source: string;
+	    target: string;
+	    clean: boolean;
+	    files: ConflictFile[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ConflictReport(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.source = source["source"];
+	        this.target = source["target"];
+	        this.clean = source["clean"];
+	        this.files = this.convertValues(source["files"], ConflictFile);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class HunkChoice {
+	    choice: string;
+	    text?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HunkChoice(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.choice = source["choice"];
+	        this.text = source["text"];
+	    }
+	}
+	export class FileResolution {
+	    path: string;
+	    side?: string;
+	    hunks?: HunkChoice[];
+	
+	    static createFrom(source: any = {}) {
+	        return new FileResolution(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.side = source["side"];
+	        this.hunks = this.convertValues(source["hunks"], HunkChoice);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	export class MRComment {
 	    id: number;
 	    clientId: string;
@@ -285,6 +427,91 @@ export namespace host {
 	        this.mergeCommit = source["mergeCommit"];
 	        this.createdAt = this.convertValues(source["createdAt"], null);
 	        this.updatedAt = this.convertValues(source["updatedAt"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ResolveInput {
+	    source: string;
+	    target: string;
+	    files: FileResolution[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ResolveInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.source = source["source"];
+	        this.target = source["target"];
+	        this.files = this.convertValues(source["files"], FileResolution);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class WorkflowRun {
+	    id: number;
+	    workflow: string;
+	    event: string;
+	    ref: string;
+	    commitSha: string;
+	    status: string;
+	    required: boolean;
+	    // Go type: time
+	    startedAt?: any;
+	    // Go type: time
+	    finishedAt?: any;
+	    // Go type: time
+	    createdAt: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new WorkflowRun(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.workflow = source["workflow"];
+	        this.event = source["event"];
+	        this.ref = source["ref"];
+	        this.commitSha = source["commitSha"];
+	        this.status = source["status"];
+	        this.required = source["required"];
+	        this.startedAt = this.convertValues(source["startedAt"], null);
+	        this.finishedAt = this.convertValues(source["finishedAt"], null);
+	        this.createdAt = this.convertValues(source["createdAt"], null);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

@@ -157,14 +157,25 @@ func firstLine(s string) string {
 
 // commitTree creates a merge commit with two parents.
 func commitTree(repo, tree, parentA, parentB, message string) (string, error) {
-	return mustGit(repo,
+	return commitTreeParents(repo, tree, message, parentA, parentB)
+}
+
+// commitTreeOne creates a single-parent commit (used for squash merges).
+func commitTreeOne(repo, tree, parent, message string) (string, error) {
+	return commitTreeParents(repo, tree, message, parent)
+}
+
+func commitTreeParents(repo, tree, message string, parents ...string) (string, error) {
+	args := []string{
 		"-c", "user.name=Strata Host",
 		"-c", "user.email=host@strata.local",
 		"commit-tree", tree,
-		"-p", parentA,
-		"-p", parentB,
-		"-m", message,
-	)
+	}
+	for _, p := range parents {
+		args = append(args, "-p", p)
+	}
+	args = append(args, "-m", message)
+	return mustGit(repo, args...)
 }
 
 // updateBranch moves a branch from oldSHA to newSHA, failing if it moved meanwhile.

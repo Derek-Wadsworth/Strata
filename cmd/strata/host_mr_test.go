@@ -27,6 +27,20 @@ func TestTakeSideCoversEveryHunkAndWholeFile(t *testing.T) {
 	}
 }
 
+func TestParseHostMergeArgs(t *testing.T) {
+	slug, n, squash, err := parseHostMergeArgs([]string{"merge", "demo", "3"})
+	if err != nil || slug != "demo" || n != 3 || squash {
+		t.Fatalf("plain merge: %s %d %v %v", slug, n, squash, err)
+	}
+	slug, n, squash, err = parseHostMergeArgs([]string{"merge", "demo", "!4", "--squash"})
+	if err != nil || slug != "demo" || n != 4 || !squash {
+		t.Fatalf("squash merge: %s %d %v %v", slug, n, squash, err)
+	}
+	if _, _, _, err := parseHostMergeArgs([]string{"merge", "demo", "1", "--nope"}); err == nil {
+		t.Fatal("expected error for bad flag")
+	}
+}
+
 func TestParseMRNumber(t *testing.T) {
 	for in, want := range map[string]int{"3": 3, "!12": 12, " 7 ": 7} {
 		got, err := parseMRNumber(in)

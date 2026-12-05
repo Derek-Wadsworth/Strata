@@ -40,6 +40,10 @@ export function GetHostMergeRequestConflicts(arg1:string,arg2:number):Promise<ho
 
 export function GetHostMergeRequestDiff(arg1:string,arg2:number):Promise<string>;
 
+export function GetHostWorkflowRun(arg1:string,arg2:number):Promise<host.WorkflowRun>;
+
+export function GetHostWorkflowRunLog(arg1:string,arg2:number):Promise<string>;
+
 export function GetSyncStatus():Promise<main.SyncStatusInfo>;
 
 export function GetVersionMedia(arg1:string,arg2:number):Promise<main.MediaInfo>;
@@ -80,21 +84,17 @@ export function ListHostMRComments(arg1:string,arg2:number):Promise<Array<host.M
 
 export function ListHostMergeRequests(arg1:string):Promise<api.HostMRList>;
 
-export function ListHostWorkflowRuns(arg1:string,arg2:string):Promise<Array<host.WorkflowRun>>;
-
-export function GetHostWorkflowRun(arg1:string,arg2:number):Promise<host.WorkflowRun>;
-
-export function GetHostWorkflowRunLog(arg1:string,arg2:number):Promise<string>;
-
-export function RerunHostWorkflow(arg1:string,arg2:number):Promise<host.WorkflowRun>;
-
 export function ListHostProjects():Promise<Array<main.HostProjectInfo>>;
 
-export function MergeHostMergeRequest(arg1:string,arg2:number):Promise<host.MergeRequest>;
+export function ListHostWorkflowRuns(arg1:string,arg2:string):Promise<Array<host.WorkflowRun>>;
+
+export function MergeHostMergeRequest(arg1:string,arg2:number,arg3:boolean):Promise<host.MergeRequest>;
 
 export function PreviewVersion(arg1:string,arg2:number):Promise<main.PreviewInfo>;
 
 export function RemoveFile(arg1:string):Promise<void>;
+
+export function RerunHostWorkflow(arg1:string,arg2:number):Promise<host.WorkflowRun>;
 
 export function ResolveHostMergeRequest(arg1:string,arg2:number,arg3:host.ResolveInput):Promise<host.MergeRequest>;
 

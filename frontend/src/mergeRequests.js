@@ -253,7 +253,8 @@ function detailHTML(mr, diff, comments) {
       : `<span class="mr-badge mr-conflict">conflicts</span>`
     : "";
   const mergeBtn = open
-    ? `<button type="button" class="btn btn-primary" id="mr-merge-btn" ${mr.mergeable ? "" : "disabled"}>Merge</button>`
+    ? `<button type="button" class="btn btn-primary" id="mr-merge-btn" ${mr.mergeable ? "" : "disabled"}>Merge</button>
+       <button type="button" class="btn btn-secondary" id="mr-squash-btn" ${mr.mergeable ? "" : "disabled"}>Squash and merge</button>`
     : "";
   const resolveBtn =
     open && !mr.mergeable
@@ -296,21 +297,26 @@ function detailHTML(mr, diff, comments) {
 function bindDetail(mr, number) {
   const resolveBtn = $("mr-resolve-btn");
   if (resolveBtn) resolveBtn.addEventListener("click", () => showConflicts(number));
+  const doMerge = async (squash) => {
+    const label = squash ? "Squash-merge" : "Merge";
+    if (!window.confirm(`${label} !${mr.number} into ${mr.targetBranch}?`)) return;
+    const mergeBtn = $("mr-merge-btn");
+    const squashBtn = $("mr-squash-btn");
+    if (mergeBtn) mergeBtn.disabled = true;
+    if (squashBtn) squashBtn.disabled = true;
+    try {
+      await MergeHostMergeRequest(state.project.slug, mr.number, squash);
+      state.toast(squash ? `Squash-merged !${mr.number}` : `Merged !${mr.number}`);
+    } catch (err) {
+      const msg = String(err);
+      state.toast(msg.includes("merge conflict") ? "This merge has conflicts. Resolve them in your branch, then try again." : msg);
+    }
+    showDetail(number);
+  };
   const mergeBtn = $("mr-merge-btn");
-  if (mergeBtn) {
-    mergeBtn.addEventListener("click", async () => {
-      if (!window.confirm(`Merge !${mr.number} into ${mr.targetBranch}?`)) return;
-      mergeBtn.disabled = true;
-      try {
-        await MergeHostMergeRequest(state.project.slug, mr.number);
-        state.toast(`Merged !${mr.number}`);
-      } catch (err) {
-        const msg = String(err);
-        state.toast(msg.includes("merge conflict") ? "This merge has conflicts. Resolve them in your branch, then try again." : msg);
-      }
-      showDetail(number);
-    });
-  }
+  if (mergeBtn) mergeBtn.addEventListener("click", () => doMerge(false));
+  const squashBtn = $("mr-squash-btn");
+  if (squashBtn) squashBtn.addEventListener("click", () => doMerge(true));
   $("mr-comment-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const box = $("mr-comment-body");

@@ -107,13 +107,14 @@ func (c *Client) HostMRDiff(ctx context.Context, project string, number int) (st
 	return p.MergeRequestDiff(ctx, token, project, number)
 }
 
-// HostMergeMR merges a merge request. Returns host.ErrMergeConflict when the branches conflict.
-func (c *Client) HostMergeMR(ctx context.Context, project string, number int) (host.MergeRequest, error) {
+// HostMergeMR merges a merge request. Pass squash true for a single-parent squash commit.
+// Returns host.ErrMergeConflict when the branches conflict.
+func (c *Client) HostMergeMR(ctx context.Context, project string, number int, squash bool) (host.MergeRequest, error) {
 	p, token, err := c.account.Provider()
 	if err != nil {
 		return host.MergeRequest{}, err
 	}
-	return p.MergeMergeRequest(ctx, token, project, number)
+	return p.MergeMergeRequest(ctx, token, project, number, host.MergeOptions{Squash: squash})
 }
 
 // HostMRConflicts lists the conflicts blocking a merge request.

@@ -66,6 +66,14 @@ export function GetHostMergeRequestDiff(arg1, arg2) {
   return window['go']['main']['App']['GetHostMergeRequestDiff'](arg1, arg2);
 }
 
+export function GetHostWorkflowRun(arg1, arg2) {
+  return window['go']['main']['App']['GetHostWorkflowRun'](arg1, arg2);
+}
+
+export function GetHostWorkflowRunLog(arg1, arg2) {
+  return window['go']['main']['App']['GetHostWorkflowRunLog'](arg1, arg2);
+}
+
 export function GetSyncStatus() {
   return window['go']['main']['App']['GetSyncStatus']();
 }
@@ -146,28 +154,16 @@ export function ListHostMergeRequests(arg1) {
   return window['go']['main']['App']['ListHostMergeRequests'](arg1);
 }
 
-export function ListHostWorkflowRuns(arg1, arg2) {
-  return window['go']['main']['App']['ListHostWorkflowRuns'](arg1, arg2);
-}
-
-export function GetHostWorkflowRun(arg1, arg2) {
-  return window['go']['main']['App']['GetHostWorkflowRun'](arg1, arg2);
-}
-
-export function GetHostWorkflowRunLog(arg1, arg2) {
-  return window['go']['main']['App']['GetHostWorkflowRunLog'](arg1, arg2);
-}
-
-export function RerunHostWorkflow(arg1, arg2) {
-  return window['go']['main']['App']['RerunHostWorkflow'](arg1, arg2);
-}
-
 export function ListHostProjects() {
   return window['go']['main']['App']['ListHostProjects']();
 }
 
-export function MergeHostMergeRequest(arg1, arg2) {
-  return window['go']['main']['App']['MergeHostMergeRequest'](arg1, arg2);
+export function ListHostWorkflowRuns(arg1, arg2) {
+  return window['go']['main']['App']['ListHostWorkflowRuns'](arg1, arg2);
+}
+
+export function MergeHostMergeRequest(arg1, arg2, arg3) {
+  return window['go']['main']['App']['MergeHostMergeRequest'](arg1, arg2, arg3);
 }
 
 export function PreviewVersion(arg1, arg2) {
@@ -176,6 +172,10 @@ export function PreviewVersion(arg1, arg2) {
 
 export function RemoveFile(arg1) {
   return window['go']['main']['App']['RemoveFile'](arg1);
+}
+
+export function RerunHostWorkflow(arg1, arg2) {
+  return window['go']['main']['App']['RerunHostWorkflow'](arg1, arg2);
 }
 
 export function ResolveHostMergeRequest(arg1, arg2, arg3) {

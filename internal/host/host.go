@@ -71,6 +71,11 @@ type MRInput struct {
 	Description string
 }
 
+// MergeOptions controls how a merge request is landed on the target branch.
+type MergeOptions struct {
+	Squash bool // one commit on the target with the merged tree; no merge commit
+}
+
 // MRComment is one comment on a merge request.
 type MRComment struct {
 	ID        int64     `json:"id"`
@@ -189,7 +194,7 @@ type Provider interface {
 	CreateMergeRequest(ctx context.Context, token, project string, in MRInput) (MergeRequest, error)
 	GetMergeRequest(ctx context.Context, token, project string, number int) (MergeRequest, error)
 	MergeRequestDiff(ctx context.Context, token, project string, number int) (string, error)
-	MergeMergeRequest(ctx context.Context, token, project string, number int) (MergeRequest, error)
+	MergeMergeRequest(ctx context.Context, token, project string, number int, opts MergeOptions) (MergeRequest, error)
 	MergeRequestConflicts(ctx context.Context, token, project string, number int) (ConflictReport, error)
 	ResolveMergeRequest(ctx context.Context, token, project string, number int, in ResolveInput) (MergeRequest, error)
 	ListMRComments(ctx context.Context, token, project string, number int) ([]MRComment, error)

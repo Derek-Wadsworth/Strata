@@ -146,9 +146,10 @@ func (c *Client) MergeRequestDiff(ctx context.Context, token, project string, nu
 	return string(raw), nil
 }
 
-func (c *Client) MergeMergeRequest(ctx context.Context, token, project string, number int) (host.MergeRequest, error) {
+func (c *Client) MergeMergeRequest(ctx context.Context, token, project string, number int, opts host.MergeOptions) (host.MergeRequest, error) {
+	body, _ := json.Marshal(map[string]bool{"squash": opts.Squash})
 	var mr host.MergeRequest
-	if err := c.do(ctx, http.MethodPost, mrPath(project, number)+"/merge", token, []byte("{}"), &mr); err != nil {
+	if err := c.do(ctx, http.MethodPost, mrPath(project, number)+"/merge", token, body, &mr); err != nil {
 		return host.MergeRequest{}, err
 	}
 	return mr, nil

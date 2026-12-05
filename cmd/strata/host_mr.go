@@ -22,7 +22,7 @@ const hostMRUsage = `usage:
   strata host mr comment <slug> <number> <body...>
   strata host mr conflicts <slug> <number>
   strata host mr resolve <slug> <number> --take target|source
-  strata host mr merge <slug> <number>`
+  strata host mr merge <slug> <number> [--squash]`
 
 // runHostMember handles "strata host member add <slug> <username>".
 func runHostMember(args []string) error {
@@ -201,16 +201,20 @@ func runHostMR(args []string) error {
 			return nil
 		})
 	case "merge":
-		slug, number, err := parseHostMRArgs(args, "merge")
+		slug, number, squash, err := parseHostMergeArgs(args)
 		if err != nil {
 			return err
 		}
 		return withClient(nil, func(c *api.Client) error {
-			mr, err := c.HostMergeMR(ctx, slug, number)
+			mr, err := c.HostMergeMR(ctx, slug, number, squash)
 			if err != nil {
 				return err
 			}
-			fmt.Printf("merged !%d into %s", mr.Number, mr.TargetBranch)
+			if squash {
+				fmt.Printf("squash-merged !%d into %s", mr.Number, mr.TargetBranch)
+			} else {
+				fmt.Printf("merged !%d into %s", mr.Number, mr.TargetBranch)
+			}
 			if mr.MergeCommit != "" {
 				fmt.Printf(" (%s)", mr.MergeCommit)
 			}
@@ -278,6 +282,25 @@ func parseHostMRArgs(args []string, cmd string) (string, int, error) {
 		return "", 0, err
 	}
 	return args[1], number, nil
+}
+
+// parseHostMergeArgs expects: merge <slug> <number> [--squash].
+func parseHostMergeArgs(args []string) (string, int, bool, error) {
+	if len(args) < 3 || len(args) > 4 {
+		return "", 0, false, errors.New("usage: strata host mr merge <slug> <number> [--squash]")
+	}
+	number, err := parseMRNumber(args[2])
+	if err != nil {
+		return "", 0, false, err
+	}
+	squash := false
+	if len(args) == 4 {
+		if args[3] != "--squash" {
+			return "", 0, false, errors.New("usage: strata host mr merge <slug> <number> [--squash]")
+		}
+		squash = true
+	}
+	return args[1], number, squash, nil
 }
 
 // parseMRNumber accepts "3" or "!3".

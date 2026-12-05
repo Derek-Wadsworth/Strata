@@ -286,7 +286,7 @@ func TestClientMapsConflictSentinel(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.MergeMergeRequest(ctx, ada, "sentinel-app", 1); err != nil {
+	if _, err := client.MergeMergeRequest(ctx, ada, "sentinel-app", 1, host.MergeOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.CreateMergeRequest(ctx, ada, "sentinel-app", host.MRInput{
@@ -294,7 +294,83 @@ func TestClientMapsConflictSentinel(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.MergeMergeRequest(ctx, ada, "sentinel-app", 2); err != host.ErrMergeConflict {
+	if _, err := client.MergeMergeRequest(ctx, ada, "sentinel-app", 2, host.MergeOptions{}); err != host.ErrMergeConflict {
 		t.Fatalf("err = %v, want ErrMergeConflict", err)
+	}
+}
+
+func TestSquashMerge(t *testing.T) {
+	base := startHost(t)
+	ada := register(t, base, "ada")
+	proj := createProject(t, base, ada, "Squash App")
+	mrs := base + "/v1/projects/squash-app/mrs"
+
+	ws := newWorkspace(t, proj.CloneURL)
+	mainSHA := commitBranch(t, ws, "main", "", "base\n")
+	// Two commits on feature so a squash is visibly different from a fast-forward.
+	gitIn(t, ws, "checkout", "-B", "feature", mainSHA)
+	if err := os.WriteFile(filepath.Join(ws, "app.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, ws, "add", "app.txt")
+	gitIn(t, ws, "commit", "-m", "one")
+	if err := os.WriteFile(filepath.Join(ws, "app.txt"), []byte("one\ntwo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, ws, "add", "app.txt")
+	gitIn(t, ws, "commit", "-m", "two")
+	featSHA := gitIn(t, ws, "rev-parse", "HEAD")
+	gitIn(t, ws, "push", "origin", "HEAD:refs/heads/feature")
+
+	code, body := doJSON(t, http.MethodPost, mrs, ada,
+		`{"source":"feature","target":"main","title":"Add lines","description":"two commits"}`)
+	if code != http.StatusCreated {
+		t.Fatalf("create: %d %s", code, body)
+	}
+
+	code, body = doJSON(t, http.MethodPost, mrs+"/1/merge", ada, `{"squash":true}`)
+	if code != http.StatusOK {
+		t.Fatalf("squash merge: %d %s", code, body)
+	}
+	var merged host.MergeRequest
+	_ = json.Unmarshal(body, &merged)
+	if merged.State != "merged" || merged.MergeCommit == "" || merged.MergeCommit == featSHA {
+		t.Fatalf("squash should create a new commit, got %+v (feature=%s)", merged, featSHA)
+	}
+
+	bare := proj.CloneURL
+	if got := gitIn(t, bare, "rev-parse", "refs/heads/main"); got != merged.MergeCommit {
+		t.Fatalf("main = %s, want squash commit %s", got, merged.MergeCommit)
+	}
+	parents := strings.Fields(gitIn(t, bare, "rev-list", "--parents", "-n", "1", "refs/heads/main"))
+	if len(parents) != 2 || parents[1] != mainSHA {
+		t.Fatalf("squash parents = %v, want [commit %s]", parents, mainSHA)
+	}
+	if got := gitIn(t, bare, "show", "refs/heads/main:app.txt"); got != "one\ntwo" {
+		t.Fatalf("tree after squash = %q", got)
+	}
+	msg := gitIn(t, bare, "log", "-1", "--format=%B", "refs/heads/main")
+	if !strings.Contains(msg, "Add lines (!1)") || !strings.Contains(msg, "two commits") {
+		t.Fatalf("squash message = %q", msg)
+	}
+
+	// Squash of a conflicting MR is refused and leaves main untouched.
+	gitIn(t, ws, "fetch", "origin")
+	root := merged.MergeCommit
+	left := commitBranch(t, ws, "left", root, "left\n")
+	right := commitBranch(t, ws, "right", root, "right\n")
+	_ = left
+	if code, body := doJSON(t, http.MethodPost, mrs, ada,
+		`{"source":"right","target":"left","title":"Clash"}`); code != http.StatusCreated {
+		t.Fatalf("create clash MR: %d %s", code, body)
+	}
+	// Point the MR at branches that diverge; merge into left from right.
+	// Reset host left/right are already pushed by commitBranch.
+	code, body = doJSON(t, http.MethodPost, mrs+"/2/merge", ada, `{"squash":true}`)
+	if code != http.StatusConflict || !strings.Contains(string(body), "merge_conflict") {
+		t.Fatalf("squash conflict: %d %s", code, body)
+	}
+	if got := gitIn(t, bare, "rev-parse", "refs/heads/left"); got != left {
+		t.Fatalf("left moved on squash conflict: %s want %s (right=%s)", got, left, right)
 	}
 }
