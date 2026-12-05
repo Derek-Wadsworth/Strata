@@ -30,13 +30,14 @@ type Options struct {
 	DataDir string // users, tokens, bare repos
 }
 
-// Server is an HTTP API for auth, projects, and merge requests.
+// Server is an HTTP API for auth, projects, merge requests, and workflow runs.
 type Server struct {
-	opts  Options
-	mu    sync.Mutex
-	db    *store
-	http  *http.Server
-	ready chan struct{}
+	opts   Options
+	mu     sync.Mutex
+	db     *store
+	http   *http.Server
+	ready  chan struct{}
+	runner *runner
 }
 
 // New creates a server; call ListenAndServe to start it.
@@ -58,6 +59,12 @@ func New(opts Options) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{opts: opts, db: st, ready: make(chan struct{})}
+	if err := os.MkdirAll(s.spoolDir(), 0o700); err != nil {
+		_ = st.close()
+		return nil, err
+	}
+	s.ensureHooks()
+	s.runner = newRunner(s)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/auth/register", s.handleRegister)
 	mux.HandleFunc("/v1/auth/login", s.handleLogin)
@@ -101,11 +108,17 @@ func (s *Server) ListenAndServe() error {
 	default:
 		close(s.ready)
 	}
+	if s.runner != nil {
+		s.runner.start()
+	}
 	return s.http.Serve(ln)
 }
 
 // Shutdown stops the HTTP server.
 func (s *Server) Shutdown(ctx context.Context) error {
+	if s.runner != nil {
+		s.runner.shutdown()
+	}
 	if s.http == nil {
 		return nil
 	}
@@ -275,14 +288,15 @@ func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
 		}
 		slug := slugify(req.Name)
 		repoDir := s.repoPath(slug)
-		if err := initBareRepo(repoDir); err != nil {
-			if errors.Is(err, host.ErrAlreadyExists) {
-				writeErr(w, http.StatusConflict, "", "project exists")
-				return
-			}
-			writeErr(w, http.StatusInternalServerError, "", err.Error())
+	if err := initBareRepo(repoDir); err != nil {
+		if errors.Is(err, host.ErrAlreadyExists) {
+			writeErr(w, http.StatusConflict, "", "project exists")
 			return
 		}
+		writeErr(w, http.StatusInternalServerError, "", err.Error())
+		return
+	}
+	_ = installPostReceiveHook(repoDir, s.spoolDir(), slug)
 		id, err := newID()
 		if err != nil {
 			_ = os.RemoveAll(repoDir)
@@ -322,6 +336,8 @@ func (s *Server) handleProjectRoutes(w http.ResponseWriter, r *http.Request) {
 		s.addMember(w, r, slug)
 	case len(parts) >= 2 && parts[1] == "mrs":
 		s.routeMRs(w, r, slug, parts[2:])
+	case len(parts) >= 2 && parts[1] == "runs":
+		s.routeRuns(w, r, slug, parts[2:])
 	default:
 		writeErr(w, http.StatusNotFound, "", "not found")
 	}
@@ -476,6 +492,10 @@ func (s *Server) createMR(w http.ResponseWriter, r *http.Request, slug string) {
 		writeErr(w, http.StatusInternalServerError, "", err.Error())
 		return
 	}
+	// Kick merge_request workflows for the source tip.
+	if src, err := branchSHA(s.repoPath(p.Slug), in.Source); err == nil && src != "" {
+		_, _ = s.enqueueEvent(p.ID, "merge_request", in.Source, src)
+	}
 	writeJSON(w, http.StatusCreated, s.view(p, rec))
 }
 
@@ -585,6 +605,13 @@ func (s *Server) mergeMR(w http.ResponseWriter, r *http.Request, slug, rawNumber
 	tgt, err := branchSHA(repo, rec.mr.TargetBranch)
 	if err != nil || tgt == "" {
 		writeErr(w, http.StatusUnprocessableEntity, "", "target branch not found on host")
+		return
+	}
+	if ok, msg, err := s.requiredChecksOK(p.ID, src); err != nil {
+		writeErr(w, http.StatusInternalServerError, "", err.Error())
+		return
+	} else if !ok {
+		writeErr(w, http.StatusConflict, "checks_failed", msg)
 		return
 	}
 	base, err := mergeBase(repo, tgt, src)

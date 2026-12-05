@@ -36,6 +36,7 @@ import {
   AddHostMember,
 } from "../wailsjs/go/main/App.js";
 import { openProjectMRs, closeProjectMRs } from "./mergeRequests.js";
+import { openProjectRuns } from "./workflowRuns.js";
 import { EventsOn } from "../wailsjs/runtime/runtime.js";
 import { laneOf, versionsOnBranch, versionVisibleOnBranch } from "./branches.js";
 import {
@@ -1834,6 +1835,7 @@ async function refreshHostTeam() {
           </div>
           <div class="host-actions">
             <button type="button" class="btn btn-secondary btn-sm" data-mrs="${escapeHtml(p.slug)}">Merge requests</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-runs="${escapeHtml(p.slug)}">Actions</button>
             <button type="button" class="btn btn-secondary btn-sm" data-member="${escapeHtml(p.slug)}">Add member</button>
             <button type="button" class="btn btn-secondary btn-sm" data-clone="${escapeHtml(p.slug)}">Clone…</button>
           </div>
@@ -1851,6 +1853,17 @@ async function refreshHostTeam() {
             closeProjectMRs();
             refreshHostTeam();
           },
+        });
+      });
+    });
+    ul.querySelectorAll("[data-runs]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const project = bySlug.get(btn.getAttribute("data-runs"));
+        if (!project) return;
+        projectsWrap.classList.add("hidden");
+        openProjectRuns(project, {
+          toast: showToast,
+          onBack: () => refreshHostTeam(),
         });
       });
     });

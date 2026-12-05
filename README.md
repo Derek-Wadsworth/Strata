@@ -109,11 +109,33 @@ go run ./cmd/strata host mr comment demo 1 "Looks good"
 go run ./cmd/strata host mr conflicts demo 1
 go run ./cmd/strata host mr resolve demo 1 --take source
 go run ./cmd/strata host mr merge demo 1
+
+# actions / CI (M23): workflows live in the repo under .strata/workflows/
+go run ./cmd/strata host run list demo
+go run ./cmd/strata host run log demo 1
+go run ./cmd/strata host run rerun demo 1
+```
+
+Example workflow (`.strata/workflows/ci.yml`):
+
+```yaml
+name: ci
+on:
+  push:
+    branches: [main]
+  merge_request:
+required: true
+jobs:
+  test:
+    steps:
+      - run: go test ./...
 ```
 
 Merge requests merge on the host with fast-forward or a merge commit. If the branches conflict, the merge is refused and the target branch is left unchanged. Comments made while offline are queued in the local outbox with a client ID, so retries never post twice. They are sent the next time the Strata app runs online.
 
 **Resolving conflicts (M22).** On a conflicting merge request the app shows a **Resolve conflicts** screen. For each conflicting hunk of a text file you keep the target's lines, keep the source's lines, keep both, or edit the result by hand. Binary files, and files deleted on one branch and changed on the other, are resolved by keeping one side's whole file. Saving adds a merge commit to the *source* branch (parents: source, then target), so the merge request becomes a plain fast-forward. The app sends the branch heads it showed you; if either branch moved in the meantime, the host rejects the resolution and the app reloads the conflicts. Resolving needs the host to be reachable, so unlike comments it is not queued offline. The CLI can settle everything with one side (`--take target|source`); per-hunk edits are app-only.
+
+**Actions / CI (M23).** Workflows are YAML files in `.strata/workflows/`. A push to the bare repo writes a notice the host picks up; opening or updating a merge request also starts matching workflows. The host checks out the commit, runs each step's shell command, and stores status plus a plain-text log. `required: true` on a `merge_request` workflow blocks merge until that workflow has passed on the source commit. The Team tab's **Actions** button lists runs and shows logs; the CLI has `strata host run list|show|log|rerun`. This is a local runner on the host process — not a multi-machine fleet.
 
 ### Desktop GUI (Wails)
 
@@ -131,9 +153,9 @@ UI mockups: `docs/mockups/`.
 
 ## Status
 
-**Built:** … → remote sync / offline outbox (M19) → host sign-in & projects (M20) via a Strata-owned API-only host (`host` interface, local `hostserver`, OS keychain tokens, Team screen + CLI) → **merge requests & comments (M21)**: list, create, colored diff, comments, and merge in the Team tab and CLI, with offline comment queuing and a cached MR list. Merges are fast-forward or merge commit; squash is not built yet. → **conflict resolution (M22)**: hunk-level and whole-file resolution in the Team tab and CLI, committed to the source branch with a stale-heads check.
+**Built:** … → remote sync / offline outbox (M19) → host sign-in & projects (M20) → merge requests & comments (M21) → conflict resolution (M22) → **actions / CI (M23)**: `.strata/workflows` YAML, local host runner, run list/log in the Team tab and CLI, required checks that can block merge.
 
-**Next:** Strata-owned actions/CI (M23) — still no project web UI.
+**Next:** still open — squash merges, notifications/activity (M24-ish), or hardening the runner (timeouts, secrets, remote agents). Still no project web UI.
 
 **Note:** Strata-local SQLite branches exist from an earlier experiment. The current design treats Git as the only branch model; that local branch UI will be retired as Git integration lands.
 

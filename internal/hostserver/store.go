@@ -19,6 +19,12 @@ func openStore(path string) (*store, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The runner and HTTP handlers share this DB; wait briefly on lock contention
+	// instead of failing auth lookups as unauthorized.
+	if _, err := db.Exec(`PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;`); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	s := &store{db: db}
 	if err := s.migrate(); err != nil {
 		_ = db.Close()
@@ -86,6 +92,22 @@ CREATE TABLE IF NOT EXISTS mr_comments (
 	body TEXT NOT NULL,
 	created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS workflow_runs (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	project_id TEXT NOT NULL REFERENCES projects(id),
+	workflow TEXT NOT NULL,
+	event TEXT NOT NULL,
+	ref_name TEXT NOT NULL,
+	commit_sha TEXT NOT NULL,
+	status TEXT NOT NULL,
+	required INTEGER NOT NULL DEFAULT 0,
+	log TEXT NOT NULL DEFAULT '',
+	started_at TEXT,
+	finished_at TEXT,
+	created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_workflow_runs_project ON workflow_runs(project_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_workflow_runs_commit ON workflow_runs(project_id, commit_sha, workflow);
 `)
 	if err != nil {
 		return err
@@ -414,6 +436,188 @@ func (s *store) listComments(mrID int64) ([]host.MRComment, error) {
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// ---- workflow runs ----
+
+func (s *store) createRun(projectID, workflow, event, ref, commit string, required bool) (host.WorkflowRun, error) {
+	ts := now()
+	req := 0
+	if required {
+		req = 1
+	}
+	res, err := s.db.Exec(`
+		INSERT INTO workflow_runs(project_id, workflow, event, ref_name, commit_sha, status, required, created_at)
+		VALUES (?,?,?,?,?,?,?,?)`,
+		projectID, workflow, event, ref, commit, host.RunQueued, req, ts)
+	if err != nil {
+		return host.WorkflowRun{}, err
+	}
+	id, _ := res.LastInsertId()
+	return host.WorkflowRun{
+		ID: id, Workflow: workflow, Event: event, Ref: ref, CommitSHA: commit,
+		Status: host.RunQueued, Required: required, CreatedAt: parseTime(ts),
+	}, nil
+}
+
+func scanRun(scan func(dest ...any) error) (host.WorkflowRun, error) {
+	var r host.WorkflowRun
+	var req int
+	var started, finished, created sql.NullString
+	err := scan(&r.ID, &r.Workflow, &r.Event, &r.Ref, &r.CommitSHA, &r.Status, &req,
+		&started, &finished, &created)
+	if err != nil {
+		return host.WorkflowRun{}, err
+	}
+	r.Required = req != 0
+	if started.Valid {
+		r.StartedAt = parseTime(started.String)
+	}
+	if finished.Valid {
+		r.FinishedAt = parseTime(finished.String)
+	}
+	if created.Valid {
+		r.CreatedAt = parseTime(created.String)
+	}
+	return r, nil
+}
+
+const runColumns = `id, workflow, event, ref_name, commit_sha, status, required, started_at, finished_at, created_at`
+
+func (s *store) listRuns(projectID, commitSHA string, limit int) ([]host.WorkflowRun, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if commitSHA != "" {
+		rows, err = s.db.Query(`
+			SELECT `+runColumns+` FROM workflow_runs
+			WHERE project_id = ? AND commit_sha = ?
+			ORDER BY id DESC LIMIT ?`, projectID, commitSHA, limit)
+	} else {
+		rows, err = s.db.Query(`
+			SELECT `+runColumns+` FROM workflow_runs
+			WHERE project_id = ?
+			ORDER BY id DESC LIMIT ?`, projectID, limit)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []host.WorkflowRun
+	for rows.Next() {
+		r, err := scanRun(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *store) getRun(projectID string, id int64) (host.WorkflowRun, error) {
+	row := s.db.QueryRow(`SELECT `+runColumns+` FROM workflow_runs WHERE project_id = ? AND id = ?`, projectID, id)
+	r, err := scanRun(row.Scan)
+	if errors.Is(err, sql.ErrNoRows) {
+		return host.WorkflowRun{}, host.ErrNotFound
+	}
+	return r, err
+}
+
+func (s *store) getRunLog(projectID string, id int64) (string, error) {
+	var log string
+	err := s.db.QueryRow(`SELECT log FROM workflow_runs WHERE project_id = ? AND id = ?`, projectID, id).Scan(&log)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", host.ErrNotFound
+	}
+	return log, err
+}
+
+func (s *store) markRunRunning(id int64) error {
+	_, err := s.db.Exec(`UPDATE workflow_runs SET status = ?, started_at = ?, log = '' WHERE id = ?`,
+		host.RunRunning, now(), id)
+	return err
+}
+
+func (s *store) appendRunLog(id int64, chunk string) error {
+	_, err := s.db.Exec(`UPDATE workflow_runs SET log = log || ? WHERE id = ?`, chunk, id)
+	return err
+}
+
+func (s *store) finishRun(id int64, status, finalChunk string) error {
+	_, err := s.db.Exec(`UPDATE workflow_runs SET status = ?, log = log || ?, finished_at = ? WHERE id = ?`,
+		status, finalChunk, now(), id)
+	return err
+}
+
+// latestRequiredRuns returns the newest run per required workflow name on a commit.
+func (s *store) latestRequiredRuns(projectID, commitSHA string) (map[string]host.WorkflowRun, error) {
+	rows, err := s.db.Query(`
+		SELECT `+runColumns+` FROM workflow_runs
+		WHERE project_id = ? AND commit_sha = ? AND required = 1
+		ORDER BY id DESC`, projectID, commitSHA)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]host.WorkflowRun{}
+	for rows.Next() {
+		r, err := scanRun(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		if _, seen := out[r.Workflow]; !seen {
+			out[r.Workflow] = r
+		}
+	}
+	return out, rows.Err()
+}
+
+// listQueuedRunIDs returns queued run ids oldest-first.
+func (s *store) listQueuedRunIDs() ([]int64, error) {
+	rows, err := s.db.Query(`SELECT id FROM workflow_runs WHERE status = ? ORDER BY id ASC`, host.RunQueued)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+func (s *store) runByID(id int64) (projectID string, run host.WorkflowRun, err error) {
+	var req int
+	var started, finished, created sql.NullString
+	err = s.db.QueryRow(`
+		SELECT project_id, `+runColumns+` FROM workflow_runs WHERE id = ?`, id).
+		Scan(&projectID, &run.ID, &run.Workflow, &run.Event, &run.Ref, &run.CommitSHA, &run.Status, &req,
+			&started, &finished, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", host.WorkflowRun{}, host.ErrNotFound
+	}
+	if err != nil {
+		return "", host.WorkflowRun{}, err
+	}
+	run.Required = req != 0
+	if started.Valid {
+		run.StartedAt = parseTime(started.String)
+	}
+	if finished.Valid {
+		run.FinishedAt = parseTime(finished.String)
+	}
+	if created.Valid {
+		run.CreatedAt = parseTime(created.String)
+	}
+	return projectID, run, nil
 }
 
 func isUnique(err error) bool {

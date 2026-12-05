@@ -146,6 +146,22 @@ export function ListHostMergeRequests(arg1) {
   return window['go']['main']['App']['ListHostMergeRequests'](arg1);
 }
 
+export function ListHostWorkflowRuns(arg1, arg2) {
+  return window['go']['main']['App']['ListHostWorkflowRuns'](arg1, arg2);
+}
+
+export function GetHostWorkflowRun(arg1, arg2) {
+  return window['go']['main']['App']['GetHostWorkflowRun'](arg1, arg2);
+}
+
+export function GetHostWorkflowRunLog(arg1, arg2) {
+  return window['go']['main']['App']['GetHostWorkflowRunLog'](arg1, arg2);
+}
+
+export function RerunHostWorkflow(arg1, arg2) {
+  return window['go']['main']['App']['RerunHostWorkflow'](arg1, arg2);
+}
+
 export function ListHostProjects() {
   return window['go']['main']['App']['ListHostProjects']();
 }

@@ -135,6 +135,42 @@ func (c *Client) HostResolveMR(ctx context.Context, project string, number int, 
 	return p.ResolveMergeRequest(ctx, token, project, number, in)
 }
 
+// HostListRuns lists workflow runs for a project. commitSHA may be empty.
+func (c *Client) HostListRuns(ctx context.Context, project, commitSHA string) ([]host.WorkflowRun, error) {
+	p, token, err := c.account.Provider()
+	if err != nil {
+		return nil, err
+	}
+	return p.ListWorkflowRuns(ctx, token, project, commitSHA)
+}
+
+// HostGetRun returns one workflow run.
+func (c *Client) HostGetRun(ctx context.Context, project string, id int64) (host.WorkflowRun, error) {
+	p, token, err := c.account.Provider()
+	if err != nil {
+		return host.WorkflowRun{}, err
+	}
+	return p.GetWorkflowRun(ctx, token, project, id)
+}
+
+// HostRunLog returns the plain-text log for a workflow run.
+func (c *Client) HostRunLog(ctx context.Context, project string, id int64) (string, error) {
+	p, token, err := c.account.Provider()
+	if err != nil {
+		return "", err
+	}
+	return p.WorkflowRunLog(ctx, token, project, id)
+}
+
+// HostRerun queues a new run with the same workflow, event, and commit.
+func (c *Client) HostRerun(ctx context.Context, project string, id int64) (host.WorkflowRun, error) {
+	p, token, err := c.account.Provider()
+	if err != nil {
+		return host.WorkflowRun{}, err
+	}
+	return p.RerunWorkflow(ctx, token, project, id)
+}
+
 // HostListMRComments returns comments on a merge request.
 func (c *Client) HostListMRComments(ctx context.Context, project string, number int) ([]host.MRComment, error) {
 	p, token, err := c.account.Provider()

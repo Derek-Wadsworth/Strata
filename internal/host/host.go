@@ -136,6 +136,31 @@ type HunkChoice struct {
 	Text   string `json:"text,omitempty"`
 }
 
+// Workflow run statuses.
+const (
+	RunQueued  = "queued"
+	RunRunning = "running"
+	RunPassed  = "passed"
+	RunFailed  = "failed"
+)
+
+// WorkflowRun is one execution of a .strata/workflows file on a commit.
+type WorkflowRun struct {
+	ID         int64     `json:"id"`
+	Workflow   string    `json:"workflow"`
+	Event      string    `json:"event"` // push | merge_request
+	Ref        string    `json:"ref"`   // branch name
+	CommitSHA  string    `json:"commitSha"`
+	Status     string    `json:"status"` // queued | running | passed | failed
+	Required   bool      `json:"required"`
+	StartedAt  time.Time `json:"startedAt,omitempty"`
+	FinishedAt time.Time `json:"finishedAt,omitempty"`
+	CreatedAt  time.Time `json:"createdAt"`
+}
+
+// ErrChecksFailed means a required workflow has not passed on the source commit.
+var ErrChecksFailed = errors.New("required checks have not passed on this commit")
+
 // Credentials are used to sign in (password or token).
 type Credentials struct {
 	Username string
@@ -169,6 +194,12 @@ type Provider interface {
 	ResolveMergeRequest(ctx context.Context, token, project string, number int, in ResolveInput) (MergeRequest, error)
 	ListMRComments(ctx context.Context, token, project string, number int) ([]MRComment, error)
 	AddMRComment(ctx context.Context, token, project string, number int, clientID, body string) (MRComment, error)
+
+	// Workflow runs (Strata-owned actions / CI).
+	ListWorkflowRuns(ctx context.Context, token, project string, commitSHA string) ([]WorkflowRun, error)
+	GetWorkflowRun(ctx context.Context, token, project string, id int64) (WorkflowRun, error)
+	WorkflowRunLog(ctx context.Context, token, project string, id int64) (string, error)
+	RerunWorkflow(ctx context.Context, token, project string, id int64) (WorkflowRun, error)
 }
 
 // Session is a signed-in connection to a Provider.

@@ -177,6 +177,51 @@ func (c *Client) ResolveMergeRequest(ctx context.Context, token, project string,
 	return mr, nil
 }
 
+func (c *Client) ListWorkflowRuns(ctx context.Context, token, project, commitSHA string) ([]host.WorkflowRun, error) {
+	path := projectPath(project) + "/runs"
+	if commitSHA != "" {
+		path += "?commit=" + url.QueryEscape(commitSHA)
+	}
+	var out struct {
+		Runs []host.WorkflowRun `json:"runs"`
+	}
+	if err := c.do(ctx, http.MethodGet, path, token, nil, &out); err != nil {
+		return nil, err
+	}
+	if out.Runs == nil {
+		return []host.WorkflowRun{}, nil
+	}
+	return out.Runs, nil
+}
+
+func (c *Client) GetWorkflowRun(ctx context.Context, token, project string, id int64) (host.WorkflowRun, error) {
+	var run host.WorkflowRun
+	if err := c.do(ctx, http.MethodGet, runPath(project, id), token, nil, &run); err != nil {
+		return host.WorkflowRun{}, err
+	}
+	return run, nil
+}
+
+func (c *Client) WorkflowRunLog(ctx context.Context, token, project string, id int64) (string, error) {
+	var raw []byte
+	if err := c.do(ctx, http.MethodGet, runPath(project, id)+"/log", token, nil, &raw); err != nil {
+		return "", err
+	}
+	return string(raw), nil
+}
+
+func (c *Client) RerunWorkflow(ctx context.Context, token, project string, id int64) (host.WorkflowRun, error) {
+	var run host.WorkflowRun
+	if err := c.do(ctx, http.MethodPost, runPath(project, id)+"/rerun", token, []byte("{}"), &run); err != nil {
+		return host.WorkflowRun{}, err
+	}
+	return run, nil
+}
+
+func runPath(project string, id int64) string {
+	return fmt.Sprintf("%s/runs/%d", projectPath(project), id)
+}
+
 func (c *Client) ListMRComments(ctx context.Context, token, project string, number int) ([]host.MRComment, error) {
 	var out struct {
 		Comments []host.MRComment `json:"comments"`
@@ -281,6 +326,8 @@ func statusError(status int, method, path string, data []byte) error {
 			return host.ErrMRClosed
 		case "stale_conflicts":
 			return host.ErrConflictStale
+		case "checks_failed":
+			return host.ErrChecksFailed
 		case "not_conflicted":
 			return fmt.Errorf("this merge request has no conflicts to resolve")
 		}

@@ -831,6 +831,38 @@ func (a *App) ResolveHostMergeRequest(slug string, number int, input host.Resolv
 	return a.client.HostResolveMR(a.hostCtx(), slug, number, input)
 }
 
+// ListHostWorkflowRuns lists CI runs for a project. commitSHA may be empty.
+func (a *App) ListHostWorkflowRuns(slug, commitSHA string) ([]host.WorkflowRun, error) {
+	if a.client == nil {
+		return nil, fmt.Errorf("app not ready")
+	}
+	return a.client.HostListRuns(a.hostCtx(), slug, commitSHA)
+}
+
+// GetHostWorkflowRun returns one CI run.
+func (a *App) GetHostWorkflowRun(slug string, id int64) (host.WorkflowRun, error) {
+	if a.client == nil {
+		return host.WorkflowRun{}, fmt.Errorf("app not ready")
+	}
+	return a.client.HostGetRun(a.hostCtx(), slug, id)
+}
+
+// GetHostWorkflowRunLog returns the plain-text log for a CI run.
+func (a *App) GetHostWorkflowRunLog(slug string, id int64) (string, error) {
+	if a.client == nil {
+		return "", fmt.Errorf("app not ready")
+	}
+	return a.client.HostRunLog(a.hostCtx(), slug, id)
+}
+
+// RerunHostWorkflow queues another run of the same workflow on the same commit.
+func (a *App) RerunHostWorkflow(slug string, id int64) (host.WorkflowRun, error) {
+	if a.client == nil {
+		return host.WorkflowRun{}, fmt.Errorf("app not ready")
+	}
+	return a.client.HostRerun(a.hostCtx(), slug, id)
+}
+
 // ListHostMRComments returns comments on a merge request.
 func (a *App) ListHostMRComments(slug string, number int) ([]host.MRComment, error) {
 	if a.client == nil {

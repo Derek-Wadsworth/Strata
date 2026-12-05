@@ -272,6 +272,8 @@ func (s *Server) resolveMR(w http.ResponseWriter, r *http.Request, slug, rawNumb
 			"the source branch moved while resolving; reload the conflicts and try again")
 		return
 	}
+	_, _ = s.enqueueEvent(p.ID, "push", rec.mr.SourceBranch, commit)
+	_, _ = s.enqueueEvent(p.ID, "merge_request", rec.mr.SourceBranch, commit)
 	updated, err := s.db.getMR(p.ID, n)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "", err.Error())

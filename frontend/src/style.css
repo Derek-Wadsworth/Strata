@@ -1084,6 +1084,37 @@ textarea {
   display: none;
 }
 
+.mr-run-passed,
+.mr-ok {
+  color: var(--green);
+  border-color: var(--green);
+}
+
+.mr-run-failed {
+  color: var(--red);
+  border-color: var(--red);
+}
+
+.mr-run-queued,
+.mr-run-running {
+  color: var(--blue);
+  border-color: var(--blue-border);
+}
+
+.run-log {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 480px;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  background: var(--bg-diff);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
 .mr-comments {
   display: flex;
   flex-direction: column;

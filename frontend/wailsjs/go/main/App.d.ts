@@ -80,6 +80,14 @@ export function ListHostMRComments(arg1:string,arg2:number):Promise<Array<host.M
 
 export function ListHostMergeRequests(arg1:string):Promise<api.HostMRList>;
 
+export function ListHostWorkflowRuns(arg1:string,arg2:string):Promise<Array<host.WorkflowRun>>;
+
+export function GetHostWorkflowRun(arg1:string,arg2:number):Promise<host.WorkflowRun>;
+
+export function GetHostWorkflowRunLog(arg1:string,arg2:number):Promise<string>;
+
+export function RerunHostWorkflow(arg1:string,arg2:number):Promise<host.WorkflowRun>;
+
 export function ListHostProjects():Promise<Array<main.HostProjectInfo>>;
 
 export function MergeHostMergeRequest(arg1:string,arg2:number):Promise<host.MergeRequest>;
