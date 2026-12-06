@@ -66,6 +66,8 @@ export function HostCloneProject(arg1:string,arg2:string):Promise<string>;
 
 export function HostCreateProject(arg1:string,arg2:string):Promise<main.HostProjectInfo>;
 
+export function HostRegister(arg1:string,arg2:string,arg3:string):Promise<main.HostAccountInfo>;
+
 export function HostSignIn(arg1:string,arg2:string,arg3:string):Promise<main.HostAccountInfo>;
 
 export function HostSignOut():Promise<void>;

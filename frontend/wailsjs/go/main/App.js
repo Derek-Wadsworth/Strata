@@ -118,6 +118,10 @@ export function HostCreateProject(arg1, arg2) {
   return window['go']['main']['App']['HostCreateProject'](arg1, arg2);
 }
 
+export function HostRegister(arg1, arg2, arg3) {
+  return window['go']['main']['App']['HostRegister'](arg1, arg2, arg3);
+}
+
 export function HostSignIn(arg1, arg2, arg3) {
   return window['go']['main']['App']['HostSignIn'](arg1, arg2, arg3);
 }

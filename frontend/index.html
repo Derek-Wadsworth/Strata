@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light" data-auth="landing">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -13,7 +13,88 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <div id="app" class="shell">
+    <!-- Signed-out landing (matches product sign-in mock) -->
+    <div id="auth-gate" class="auth-gate" aria-live="polite">
+      <section class="auth-brand">
+        <div class="auth-brand-top">
+          <div class="auth-logo">
+            <span class="brand-mark auth-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="auth-logo-text">Strata</span>
+          </div>
+          <h1 class="auth-headline">The history of every file your team shares.</h1>
+          <p class="auth-subhead">Automatic saves, Git underneath, and review without a browser.</p>
+          <ul class="auth-points">
+            <li>
+              <span class="auth-point-icon auth-point-blue" aria-hidden="true"></span>
+              <div>
+                <strong>Automatic history</strong>
+                <p>Every save is kept between commits, so nothing is lost.</p>
+              </div>
+            </li>
+            <li>
+              <span class="auth-point-icon auth-point-purple" aria-hidden="true"></span>
+              <div>
+                <strong>Review in the app</strong>
+                <p>Merge requests, comments and pipelines in one place.</p>
+              </div>
+            </li>
+            <li>
+              <span class="auth-point-icon auth-point-green" aria-hidden="true"></span>
+              <div>
+                <strong>Works offline</strong>
+                <p>Keep working anywhere. Changes sync when you reconnect.</p>
+              </div>
+            </li>
+          </ul>
+        </div>
+        <p class="auth-brand-foot">Version 0.1 · Terms · Privacy</p>
+      </section>
+
+      <section class="auth-panel">
+        <div class="auth-card">
+          <h2 id="auth-title">Welcome back</h2>
+          <p class="auth-lead" id="auth-lead">Sign in to your Strata account.</p>
+
+          <div class="auth-mode" role="tablist" aria-label="Account mode">
+            <button type="button" class="auth-mode-btn active" id="auth-mode-signin" role="tab" aria-selected="true">Sign in</button>
+            <button type="button" class="auth-mode-btn" id="auth-mode-register" role="tab" aria-selected="false">Create account</button>
+          </div>
+
+          <form id="auth-form" class="auth-form" autocomplete="on" novalidate>
+            <label class="auth-field">
+              <span>Email</span>
+              <input id="auth-email" type="email" name="email" placeholder="you@company.com" autocomplete="username" />
+            </label>
+            <label class="auth-field">
+              <span>Password</span>
+              <span class="auth-password-wrap">
+                <input id="auth-password" type="password" name="password" autocomplete="current-password" />
+                <button type="button" class="auth-show" id="auth-show-pass">Show</button>
+              </span>
+            </label>
+            <label class="auth-field auth-field-host">
+              <span>Host URL</span>
+              <input id="auth-host-url" type="url" value="http://127.0.0.1:7420" autocomplete="off" />
+            </label>
+            <div class="auth-row">
+              <label class="auth-check">
+                <input id="auth-keep" type="checkbox" checked />
+                <span>Keep me signed in</span>
+              </label>
+              <button type="button" class="auth-link" id="auth-forgot">Forgot password?</button>
+            </div>
+            <button type="submit" class="auth-submit" id="auth-submit">Sign in</button>
+          </form>
+
+          <div class="auth-or"><span>or</span></div>
+          <button type="button" class="auth-google" id="auth-google">Continue with Google</button>
+          <p class="auth-note">Once you have signed in, you can keep working offline. Your session stays on this computer.</p>
+          <p class="auth-error hidden" id="auth-error" role="alert"></p>
+        </div>
+      </section>
+    </div>
+
+    <div id="app" class="shell hidden">
       <!-- Sidebar -->
       <aside class="col sidebar">
         <header class="col-head brand">

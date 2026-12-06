@@ -264,6 +264,27 @@ func (c *Client) HostSignIn(ctx context.Context, baseURL, username, password str
 	})
 }
 
+// HostRegister creates an account on the host, then stores the session like HostSignIn.
+func (c *Client) HostRegister(ctx context.Context, baseURL, username, password string) (host.Session, error) {
+	p, err := c.account.New(host.KindStrata, baseURL)
+	if err != nil {
+		return host.Session{}, err
+	}
+	// Prefer the concrete Register when talking to a Strata host.
+	type registrar interface {
+		Register(context.Context, string, string, string) (string, host.User, error)
+	}
+	r, ok := p.(registrar)
+	if !ok {
+		return host.Session{}, host.ErrNotSupported
+	}
+	token, _, err := r.Register(ctx, username, password, username)
+	if err != nil {
+		return host.Session{}, err
+	}
+	return c.account.SignIn(ctx, host.KindStrata, baseURL, host.Credentials{Token: token})
+}
+
 // HostSignInToken stores an existing host token.
 func (c *Client) HostSignInToken(ctx context.Context, baseURL, token string) (host.Session, error) {
 	return c.account.SignIn(ctx, host.KindStrata, baseURL, host.Credentials{Token: token})

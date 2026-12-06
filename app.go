@@ -680,6 +680,23 @@ func (a *App) HostSignIn(baseURL, username, password string) (HostAccountInfo, e
 	}, nil
 }
 
+// HostRegister creates a host account and stores the session.
+func (a *App) HostRegister(baseURL, username, password string) (HostAccountInfo, error) {
+	if a.client == nil {
+		return HostAccountInfo{}, fmt.Errorf("app not ready")
+	}
+	sess, err := a.client.HostRegister(a.hostCtx(), baseURL, username, password)
+	if err != nil {
+		return HostAccountInfo{}, err
+	}
+	return HostAccountInfo{
+		SignedIn:    true,
+		Username:    sess.User.Username,
+		DisplayName: sess.User.DisplayName,
+		BaseURL:     sess.BaseURL,
+	}, nil
+}
+
 // HostSignOut clears the saved host session.
 func (a *App) HostSignOut() error {
 	if a.client == nil {

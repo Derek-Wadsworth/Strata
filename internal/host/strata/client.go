@@ -57,6 +57,29 @@ func (c *Client) SignIn(ctx context.Context, creds host.Credentials) (string, ho
 	return resp.Token, resp.User, nil
 }
 
+// Register creates an account on the host and returns a session token.
+func (c *Client) Register(ctx context.Context, username, password, displayName string) (string, host.User, error) {
+	if displayName == "" {
+		displayName = username
+	}
+	body, _ := json.Marshal(map[string]string{
+		"username":    username,
+		"password":    password,
+		"displayName": displayName,
+	})
+	var resp struct {
+		Token string    `json:"token"`
+		User  host.User `json:"user"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/v1/auth/register", "", body, &resp); err != nil {
+		return "", host.User{}, err
+	}
+	if resp.Token == "" {
+		return "", host.User{}, fmt.Errorf("host register: empty token")
+	}
+	return resp.Token, resp.User, nil
+}
+
 func (c *Client) WhoAmI(ctx context.Context, token string) (host.User, error) {
 	var u host.User
 	if err := c.do(ctx, http.MethodGet, "/v1/me", token, nil, &u); err != nil {

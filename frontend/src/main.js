@@ -35,6 +35,7 @@ import {
   HostCloneProject,
   AddHostMember,
 } from "../wailsjs/go/main/App.js";
+import { initAuthLanding, gateOnAuth, showGate } from "./authLanding.js";
 import { openProjectMRs, closeProjectMRs } from "./mergeRequests.js";
 import { openProjectRuns } from "./workflowRuns.js";
 import { renderActivityFeed } from "./activity.js";
@@ -235,7 +236,10 @@ function applyTheme(theme) {
   localStorage.setItem("strata.theme", theme);
 }
 
-applyTheme(localStorage.getItem("strata.theme") === "light" ? "light" : "dark");
+// Don't override the light auth landing until the user is signed in.
+if (document.documentElement.getAttribute("data-auth") !== "landing") {
+  applyTheme(localStorage.getItem("strata.theme") === "light" ? "light" : "dark");
+}
 
 /* ———————————————————— Modes ———————————————————— */
 
@@ -1916,7 +1920,7 @@ $("host-signout-btn").addEventListener("click", async () => {
   try {
     await HostSignOut();
     showToast("Signed out");
-    await refreshHostTeam();
+    showGate();
   } catch (err) {
     showToast(String(err));
   }
@@ -2231,7 +2235,21 @@ EventsOn("version:created", async (payload) => {
   if (payload?.path) showToast(`${baseName(payload.path)} · new version v${payload.versionNum}`);
 });
 
-setActiveView("diff");
-setAppMode("files");
-greet();
-refreshFiles().catch((err) => showToast(String(err)));
+async function enterApp() {
+  applyTheme(localStorage.getItem("strata.theme") === "light" ? "light" : "dark");
+  setActiveView("diff");
+  setAppMode("files");
+  greet();
+  await refreshFiles().catch((err) => showToast(String(err)));
+}
+
+initAuthLanding({
+  toast: showToast,
+  onSignedIn: enterApp,
+});
+
+gateOnAuth()
+  .then((signedIn) => {
+    if (signedIn) return enterApp();
+  })
+  .catch((err) => showToast(String(err)));
