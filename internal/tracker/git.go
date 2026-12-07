@@ -116,6 +116,48 @@ func (t *Tracker) TagGitCause(path, cause string) error {
 	return t.tagTrackedUnderRoot(root, cause)
 }
 
+// GitCommitPaths stages the given repo-relative paths and commits them.
+func (t *Tracker) GitCommitPaths(path, message string, relPaths []string) (GitCommitResult, error) {
+	root, err := gitx.Root(path)
+	if err != nil {
+		return GitCommitResult{}, err
+	}
+	message = strings.TrimSpace(message)
+	if message == "" {
+		return GitCommitResult{}, fmt.Errorf("commit message required")
+	}
+	var toAdd []string
+	seen := map[string]bool{}
+	for _, p := range relPaths {
+		p = filepath.ToSlash(strings.TrimSpace(p))
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		toAdd = append(toAdd, p)
+	}
+	if len(toAdd) == 0 {
+		return GitCommitResult{}, fmt.Errorf("no files selected to commit")
+	}
+	t.PauseWatching()
+	defer t.ResumeWatching()
+	if err := gitx.Add(root, toAdd...); err != nil {
+		return GitCommitResult{}, err
+	}
+	oid, err := gitx.Commit(root, message)
+	if err != nil {
+		return GitCommitResult{}, err
+	}
+	branch, _ := gitx.CurrentBranch(root)
+	return GitCommitResult{
+		Root:    root,
+		OID:     oid,
+		Branch:  branch,
+		Message: message,
+		Files:   len(toAdd),
+	}, nil
+}
+
 // GitCommit stages Strata-tracked dirty files under the repo and commits them.
 func (t *Tracker) GitCommit(path, message string) (GitCommitResult, error) {
 	root, err := gitx.Root(path)

@@ -18,6 +18,10 @@ export function AnalyzeImageDiff(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['AnalyzeImageDiff'](arg1, arg2, arg3, arg4);
 }
 
+export function CancelOutboxItem(arg1) {
+  return window['go']['main']['App']['CancelOutboxItem'](arg1);
+}
+
 export function CheckoutBranch(arg1, arg2) {
   return window['go']['main']['App']['CheckoutBranch'](arg1, arg2);
 }
@@ -36,6 +40,10 @@ export function CurrentBranch(arg1) {
 
 export function DiffVersions(arg1, arg2, arg3) {
   return window['go']['main']['App']['DiffVersions'](arg1, arg2, arg3);
+}
+
+export function DiffWorkingTree(arg1, arg2) {
+  return window['go']['main']['App']['DiffWorkingTree'](arg1, arg2);
 }
 
 export function GetDashboard() {
@@ -88,6 +96,10 @@ export function GitCheckoutBranch(arg1, arg2) {
 
 export function GitCommitFiles(arg1, arg2) {
   return window['go']['main']['App']['GitCommitFiles'](arg1, arg2);
+}
+
+export function GitCommitSelected(arg1, arg2, arg3) {
+  return window['go']['main']['App']['GitCommitSelected'](arg1, arg2, arg3);
 }
 
 export function GitCreateBranch(arg1, arg2) {
@@ -150,6 +162,10 @@ export function ListGitBranches(arg1) {
   return window['go']['main']['App']['ListGitBranches'](arg1);
 }
 
+export function ListGitRepos() {
+  return window['go']['main']['App']['ListGitRepos']();
+}
+
 export function ListHostActivity(arg1, arg2) {
   return window['go']['main']['App']['ListHostActivity'](arg1, arg2);
 }
@@ -168,6 +184,14 @@ export function ListHostProjects() {
 
 export function ListHostWorkflowRuns(arg1, arg2) {
   return window['go']['main']['App']['ListHostWorkflowRuns'](arg1, arg2);
+}
+
+export function ListOutbox() {
+  return window['go']['main']['App']['ListOutbox']();
+}
+
+export function ListSnapshotsSinceCommit(arg1, arg2) {
+  return window['go']['main']['App']['ListSnapshotsSinceCommit'](arg1, arg2);
 }
 
 export function MergeHostMergeRequest(arg1, arg2, arg3) {

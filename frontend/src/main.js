@@ -18,15 +18,6 @@ import {
   CheckoutBranch,
   CreateBranch,
   SetVersionTitle,
-  GetGitStatus,
-  GetSyncStatus,
-  LinkGitRepo,
-  ListGitBranches,
-  GitCheckoutBranch,
-  GitCommitFiles,
-  GitFetchRemote,
-  GitPullRemote,
-  GitPushRemote,
   GetHostAccount,
   HostSignIn,
   HostSignOut,
@@ -39,6 +30,7 @@ import { initAuthLanding, gateOnAuth, showGate } from "./authLanding.js";
 import { openProjectMRs, closeProjectMRs } from "./mergeRequests.js";
 import { openProjectRuns } from "./workflowRuns.js";
 import { renderActivityFeed } from "./activity.js";
+import { initChangesHome, refreshChangesHome, setNavBadge } from "./changesHome.js";
 import { EventsOn } from "../wailsjs/runtime/runtime.js";
 import { laneOf, versionsOnBranch, versionVisibleOnBranch } from "./branches.js";
 import {
@@ -67,6 +59,11 @@ const emptyStateEl = $("empty-state");
 const workspaceEl = $("workspace");
 const statsPanelEl = $("stats-panel");
 const graphPanelEl = $("graph-panel");
+const changesHomeEl = $("changes-home");
+const placeholderEl = $("placeholder-panel");
+const filesModeEl = $("files-mode");
+const widePanelsEl = $("wide-panels");
+const assistantEl = $("assistant-drawer");
 const teamPanelEl = $("team-panel");
 const selectedNameEl = $("selected-name");
 const selectedPathEl = $("selected-path");
@@ -108,7 +105,8 @@ let fromVersion = null;
 let activeView = "diff"; // diff | content
 let diffMode = "side"; // inline | side (text)
 let imageDiffMode = "side"; // swipe | side | onion | diff
-let appMode = "files"; // files | stats | graph | team
+let appMode = "changes"; // changes | files | stats | graph | team | placeholder
+let activeNav = "changes";
 let showAllBranches = true;
 let searchQuery = "";
 let currentDiff = null;
@@ -232,31 +230,80 @@ function showToast(message) {
 /* ———————————————————— Theme ———————————————————— */
 
 function applyTheme(theme) {
-  document.documentElement.setAttribute("data-theme", theme === "light" ? "light" : "dark");
+  theme = theme === "dark" ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", theme);
   localStorage.setItem("strata.theme", theme);
 }
 
 // Don't override the light auth landing until the user is signed in.
 if (document.documentElement.getAttribute("data-auth") !== "landing") {
-  applyTheme(localStorage.getItem("strata.theme") === "light" ? "light" : "dark");
+  applyTheme(localStorage.getItem("strata.theme") === "dark" ? "dark" : "light");
 }
 
 /* ———————————————————— Modes ———————————————————— */
 
-function setAppMode(mode) {
+const NAV_ROUTES = {
+  changes: "changes",
+  history: "files",
+  branches: "files",
+  snapshots: "placeholder",
+  mrs: "team",
+  pipelines: "team",
+  activity: "team",
+  members: "team",
+  files: "files",
+  graph: "graph",
+};
+
+const DEFAULT_NAV = {
+  changes: "changes",
+  files: "files",
+  stats: "files",
+  graph: "graph",
+  team: "activity",
+  placeholder: "snapshots",
+};
+
+const PLACEHOLDERS = {
+  snapshots: {
+    title: "Snapshots",
+    text: "Every automatic save since your last commit will be browsable here, with one click to turn them into a commit. Coming in the next screen.",
+  },
+};
+
+function setNavActive(nav) {
+  activeNav = nav;
+  document.querySelectorAll(".sidebar-v2 .nav-item").forEach((el) => {
+    el.classList.toggle("active", el.dataset.nav === nav);
+  });
+}
+
+function setAppMode(mode, nav) {
   appMode = mode;
-  $("nav-files").classList.toggle("active", mode === "files");
-  $("nav-stats").classList.toggle("active", mode === "stats");
-  $("nav-graph").classList.toggle("active", mode === "graph");
-  $("nav-team").classList.toggle("active", mode === "team");
-  shellEl.classList.toggle("wide-main", mode !== "files");
+  setNavActive(nav || DEFAULT_NAV[mode] || "changes");
+  const wide = mode === "stats" || mode === "graph" || mode === "team";
+  changesHomeEl.classList.toggle("hidden", mode !== "changes");
+  placeholderEl.classList.toggle("hidden", mode !== "placeholder");
+  filesModeEl.classList.toggle("hidden", mode !== "files");
+  widePanelsEl.classList.toggle("hidden", !wide);
   statsPanelEl.classList.toggle("hidden", mode !== "stats");
   graphPanelEl.classList.toggle("hidden", mode !== "graph");
   teamPanelEl.classList.toggle("hidden", mode !== "team");
   updateMainVisibility();
+  if (mode === "changes") refreshChangesHome().catch(() => {});
   if (mode === "stats") loadDashboard();
   if (mode === "graph") loadGraph();
   if (mode === "team") refreshHostTeam();
+}
+
+function navigateTo(nav) {
+  const route = NAV_ROUTES[nav] || "changes";
+  if (route === "placeholder") {
+    const info = PLACEHOLDERS[nav] || { title: "Coming soon", text: "This screen arrives in a later release." };
+    $("placeholder-title").textContent = info.title;
+    $("placeholder-text").textContent = info.text;
+  }
+  setAppMode(route, nav);
 }
 
 function updateMainVisibility() {
@@ -264,7 +311,6 @@ function updateMainVisibility() {
   emptyStateEl.classList.toggle("hidden", !filesMode || !!selectedPath);
   workspaceEl.classList.toggle("hidden", !filesMode || !selectedPath);
 }
-
 /* ———————————————————— Sidebar ———————————————————— */
 
 function renderProjectLabel() {
@@ -319,6 +365,7 @@ function renderFiles() {
     missing ? `${missing} missing` : "up to date"
   }`;
   renderProjectLabel();
+  setNavBadge("files", files.length);
 }
 
 async function loadBranches(path = selectedPath) {
@@ -413,7 +460,6 @@ async function selectFile(path, keepVersion = null) {
   if (changed) expandedFolds = new Set();
   selectedNameEl.textContent = baseName(path);
   selectedPathEl.textContent = path;
-  refreshGitStrip();
   versions = (await History(path)) || [];
   await loadBranches(path);
   renderFiles();
@@ -1252,7 +1298,13 @@ function scrollThread() {
   threadEl.scrollTop = threadEl.scrollHeight;
 }
 
+function setAssistantOpen(open) {
+  assistantEl.classList.toggle("open", open);
+  assistantEl.setAttribute("aria-hidden", String(!open));
+}
+
 function userSay(text) {
+  setAssistantOpen(true);
   const el = document.createElement("div");
   el.className = "msg user";
   el.textContent = text;
@@ -1799,10 +1851,49 @@ async function confirmLink() {
 
 /* ———————————————————— Wiring ———————————————————— */
 
-$("nav-files").addEventListener("click", () => setAppMode("files"));
+document.querySelectorAll(".sidebar-v2 .nav-item[data-nav]").forEach((btn) => {
+  btn.addEventListener("click", () => navigateTo(btn.dataset.nav));
+});
 $("nav-stats").addEventListener("click", () => setAppMode("stats"));
-$("nav-graph").addEventListener("click", () => setAppMode("graph"));
-$("nav-team").addEventListener("click", () => setAppMode("team"));
+$("placeholder-back").addEventListener("click", () => navigateTo("changes"));
+
+/* Avatar menu */
+const userMenuEl = $("user-menu");
+const userAvatarEl = $("user-avatar");
+
+function setUserMenu(open) {
+  userMenuEl.classList.toggle("hidden", !open);
+  userAvatarEl.setAttribute("aria-expanded", String(open));
+}
+
+userAvatarEl.addEventListener("click", (e) => {
+  e.stopPropagation();
+  setUserMenu(userMenuEl.classList.contains("hidden"));
+});
+document.addEventListener("click", (e) => {
+  if (!userMenuEl.contains(e.target) && e.target !== userAvatarEl) setUserMenu(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    setUserMenu(false);
+    setAssistantOpen(false);
+  }
+});
+userMenuEl.addEventListener("click", () => setUserMenu(false));
+
+$("menu-signout").addEventListener("click", async () => {
+  try {
+    await HostSignOut();
+  } catch {
+    // Not signed in to a host (auth bypass) — still return to the landing page.
+  }
+  showGate();
+});
+$("menu-assistant").addEventListener("click", () => {
+  setAssistantOpen(true);
+  agentInput.focus();
+});
+$("assistant-close").addEventListener("click", () => setAssistantOpen(false));
 
 async function refreshHostTeam() {
   const pill = $("host-account-pill");
@@ -2034,18 +2125,6 @@ searchInput.addEventListener("keydown", (e) => {
     searchInput.blur();
   }
 });
-$("ask-ai-btn").addEventListener("click", () => {
-  if (searchInput.value.trim()) {
-    handlePrompt(searchInput.value);
-    searchInput.value = "";
-    searchQuery = "";
-    renderFiles();
-    renderVersions();
-  } else {
-    agentInput.focus();
-  }
-});
-
 $("agent-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = agentInput.value;
@@ -2071,160 +2150,8 @@ branchModalEl.addEventListener("click", (e) => {
   if (e.target === branchModalEl) closeBranchModal();
 });
 
-async function refreshSyncStrip() {
-  const el = $("git-strip-sync");
-  if (!el) return;
-  try {
-    const st = await GetSyncStatus();
-    el.textContent = st.message || "";
-    el.classList.toggle("is-offline", !st.online);
-    el.title = st.lastError || st.message || "Remote sync";
-  } catch {
-    el.textContent = "";
-  }
-}
-
-async function refreshGitStrip() {
-  const strip = $("git-strip");
-  const label = $("git-strip-label");
-  const meta = $("git-strip-meta");
-  const branchSel = $("git-branch-select");
-  const commitBtn = $("git-commit-btn");
-  const linkBtn = $("git-link-btn");
-  const fetchBtn = $("git-fetch-btn");
-  const pullBtn = $("git-pull-btn");
-  const pushBtn = $("git-push-btn");
-  if (!selectedPath) {
-    strip.classList.add("hidden");
-    return;
-  }
-  strip.classList.remove("hidden");
-  try {
-    const st = await GetGitStatus(selectedPath);
-    if (!st.available) {
-      label.textContent = "Git";
-      meta.textContent = "git not installed";
-      branchSel.innerHTML = "";
-      branchSel.disabled = true;
-      commitBtn.disabled = true;
-      linkBtn.disabled = true;
-      fetchBtn.disabled = true;
-      pullBtn.disabled = true;
-      pushBtn.disabled = true;
-      return;
-    }
-    linkBtn.disabled = false;
-    if (!st.linked) {
-      label.textContent = "Git";
-      meta.textContent = st.error || "not a git repository — link a repo folder";
-      branchSel.innerHTML = "";
-      branchSel.disabled = true;
-      commitBtn.disabled = true;
-      fetchBtn.disabled = true;
-      pullBtn.disabled = true;
-      pushBtn.disabled = true;
-      return;
-    }
-    label.textContent = "Git";
-    const sync =
-      st.ahead || st.behind ? ` · ↑${st.ahead} ↓${st.behind}` : st.oid ? ` · ${String(st.oid).slice(0, 7)}` : "";
-    meta.textContent = `${baseName(st.root)} · ${st.dirty} dirty${sync}`;
-    commitBtn.disabled = st.dirty < 1;
-    fetchBtn.disabled = false;
-    pullBtn.disabled = false;
-    pushBtn.disabled = false;
-    const branches = (await ListGitBranches(selectedPath).catch(() => [])) || [];
-    branchSel.disabled = false;
-    branchSel.innerHTML = branches.map((b) => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join("");
-    if (st.branch) branchSel.value = st.branch;
-    await refreshSyncStrip();
-  } catch (err) {
-    meta.textContent = String(err);
-  }
-}
-
-$("git-link-btn").addEventListener("click", async () => {
-  if (!selectedPath) return;
-  try {
-    const root = await LinkGitRepo(selectedPath);
-    showToast(`Linked ${root}`);
-    await refreshGitStrip();
-  } catch (err) {
-    showToast(String(err));
-  }
-});
-
-$("git-branch-select").addEventListener("change", async () => {
-  if (!selectedPath) return;
-  const name = $("git-branch-select").value;
-  try {
-    await GitCheckoutBranch(selectedPath, name);
-    showToast(`Checked out ${name}`);
-    await refreshFiles(selectedPath);
-    await refreshGitStrip();
-  } catch (err) {
-    showToast(String(err));
-    await refreshGitStrip();
-  }
-});
-
-$("git-commit-btn").addEventListener("click", async () => {
-  if (!selectedPath) return;
-  const message = window.prompt("Commit message", "Update tracked files");
-  if (!message) return;
-  try {
-    const res = await GitCommitFiles(selectedPath, message);
-    showToast(`Committed ${res.files} file(s) · ${String(res.oid || "").slice(0, 7)}`);
-    await refreshGitStrip();
-  } catch (err) {
-    showToast(String(err));
-  }
-});
-
-$("git-fetch-btn").addEventListener("click", async () => {
-  if (!selectedPath) return;
-  try {
-    await GitFetchRemote(selectedPath);
-    showToast("Fetched remotes");
-    await refreshGitStrip();
-  } catch (err) {
-    showToast(String(err));
-    await refreshSyncStrip();
-  }
-});
-
-$("git-pull-btn").addEventListener("click", async () => {
-  if (!selectedPath) return;
-  try {
-    const res = await GitPullRemote(selectedPath, "merge");
-    showToast(res.queued ? "Offline — pull queued" : `Pulled (${res.mode || "merge"})`);
-    await refreshFiles(selectedPath);
-    await refreshGitStrip();
-  } catch (err) {
-    showToast(String(err));
-    await refreshSyncStrip();
-  }
-});
-
-$("git-push-btn").addEventListener("click", async () => {
-  if (!selectedPath) return;
-  try {
-    const res = await GitPushRemote(selectedPath);
-    showToast(res.queued ? "Offline — push queued" : "Pushed");
-    await refreshGitStrip();
-  } catch (err) {
-    showToast(String(err));
-    await refreshSyncStrip();
-  }
-});
-
-setInterval(() => {
-  if ($("git-strip") && !$("git-strip").classList.contains("hidden")) {
-    refreshSyncStrip().catch(() => {});
-  }
-}, 15000);
-
 EventsOn("version:created", async (payload) => {
+  refreshChangesHome().catch(() => {});
   if (appMode === "stats") {
     await loadDashboard();
     return;
@@ -2236,12 +2163,22 @@ EventsOn("version:created", async (payload) => {
 });
 
 async function enterApp() {
-  applyTheme(localStorage.getItem("strata.theme") === "light" ? "light" : "dark");
+  applyTheme(localStorage.getItem("strata.theme") === "dark" ? "dark" : "light");
   setActiveView("diff");
-  setAppMode("files");
+  setAppMode("changes");
   greet();
   await refreshFiles().catch((err) => showToast(String(err)));
+  await refreshChangesHome({ account: true }).catch((err) => showToast(String(err)));
 }
+
+initChangesHome({
+  toast: showToast,
+  onNavigate: (nav) => navigateTo(nav),
+  // Branch switches / pulls / commits can change files on disk — resync tracked files.
+  onRepoChanged: () => {
+    refreshFiles(selectedPath).catch(() => {});
+  },
+});
 
 initAuthLanding({
   toast: showToast,

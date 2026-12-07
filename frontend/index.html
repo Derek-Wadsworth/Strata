@@ -94,84 +94,189 @@
       </section>
     </div>
 
-    <div id="app" class="shell hidden">
-      <!-- Sidebar -->
-      <aside class="col sidebar">
-        <header class="col-head brand">
+    <div id="app" class="shell shell-v2 hidden">
+      <!-- Shared top bar -->
+      <header class="topbar-v2" id="topbar">
+        <div class="tb-brand">
           <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-          <h1>Strata</h1>
-        </header>
-
-        <div class="sidebar-body">
-          <div class="seg seg-full" role="tablist">
-            <button type="button" class="seg-btn active" id="nav-files">Files</button>
-            <button type="button" class="seg-btn" id="nav-stats">Stats</button>
-            <button type="button" class="seg-btn" id="nav-graph">Graph</button>
-            <button type="button" class="seg-btn" id="nav-team">Team</button>
-          </div>
-
-          <div class="sidebar-actions">
-            <button type="button" class="btn btn-primary" id="add-btn"><span class="plus">+</span> Add file</button>
-            <button type="button" class="btn btn-secondary" id="find-btn"><span class="spark">✦</span> Find</button>
-          </div>
-
-          <p class="section-label" id="project-label">Tracked files</p>
-          <ul id="file-list" class="file-list"></ul>
-
-          <p class="section-label">Branches</p>
-          <ul id="branch-list" class="branch-list"></ul>
-          <button type="button" class="btn btn-secondary btn-block" id="create-branch-btn">New branch</button>
+          <span class="tb-wordmark">Strata</span>
         </div>
 
-        <footer class="sidebar-foot">
-          <span class="watch-dot" aria-hidden="true"></span>
-          <span id="watch-status">Watching 0 files · up to date</span>
-          <button type="button" class="theme-btn" id="theme-toggle" title="Toggle light / dark" aria-label="Toggle theme">
-            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-              <path fill="currentColor" d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm0 1.5v10a5 5 0 0 1 0-10Z" />
-            </svg>
-          </button>
+        <label class="tb-select tb-repo" title="Repository">
+          <select id="repo-switcher" aria-label="Repository"></select>
+        </label>
+        <label class="tb-select tb-branch" title="Branch">
+          <svg class="tb-glyph" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+            <path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M4.5 2.5v7.2M4.5 9.7c0-2.2 1.6-3 3.4-3H9a2.5 2.5 0 0 0 2.5-2.5V3.5" />
+            <circle cx="4.5" cy="2.8" r="1.3" fill="currentColor" />
+            <circle cx="4.5" cy="12.7" r="1.3" fill="currentColor" />
+            <circle cx="11.5" cy="3.3" r="1.3" fill="currentColor" />
+          </svg>
+          <select id="top-branch-select" aria-label="Branch"></select>
+        </label>
+
+        <button type="button" class="tb-btn" id="top-fetch">Fetch</button>
+        <button type="button" class="tb-btn" id="top-pull">↓ Pull</button>
+        <button type="button" class="tb-btn tb-btn-primary" id="top-push">↑ Push</button>
+        <span class="tb-sync" id="top-sync" role="status">
+          <i class="tb-dot" aria-hidden="true"></i>
+          <span id="top-sync-text">Checking…</span>
+        </span>
+
+        <label class="search tb-search">
+          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+            <path fill="currentColor" d="M10.68 11.74a6 6 0 1 1 1.06-1.06l3.04 3.04-1.06 1.06-3.04-3.04ZM6.5 11a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Z" />
+          </svg>
+          <input id="search-input" type="text" placeholder="Search or ask AI…" autocomplete="off" />
+          <kbd>Ctrl K</kbd>
+        </label>
+
+        <div class="tb-user">
+          <button type="button" class="tb-avatar" id="user-avatar" aria-haspopup="menu" aria-expanded="false" title="Account">S</button>
+          <div class="user-menu hidden" id="user-menu" role="menu">
+            <div class="user-menu-head" id="user-menu-head">Working locally</div>
+            <button type="button" class="user-menu-item" id="theme-toggle" role="menuitem">Toggle light / dark</button>
+            <button type="button" class="user-menu-item" id="menu-assistant" role="menuitem">Assistant</button>
+            <button type="button" class="user-menu-item" id="menu-signout" role="menuitem">Sign out</button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Sidebar -->
+      <aside class="sidebar-v2" id="sidebar">
+        <nav class="side-nav" aria-label="Primary">
+          <p class="side-label">Repository</p>
+          <button type="button" class="nav-item active" data-nav="changes"><span>Changes</span><span class="nav-badge hidden" id="badge-changes"></span></button>
+          <button type="button" class="nav-item" data-nav="history"><span>History</span></button>
+          <button type="button" class="nav-item" data-nav="branches"><span>Branches</span><span class="nav-badge hidden" id="badge-branches"></span></button>
+          <button type="button" class="nav-item" data-nav="snapshots"><span>Snapshots</span><span class="nav-badge hidden" id="badge-snapshots"></span></button>
+
+          <p class="side-label">Collaboration</p>
+          <button type="button" class="nav-item" data-nav="mrs"><span>Merge requests</span><span class="nav-badge hidden" id="badge-mrs"></span></button>
+          <button type="button" class="nav-item" data-nav="pipelines"><span>Pipelines</span><span class="nav-dot hidden" id="dot-pipelines" title="Runs in progress"></span></button>
+          <button type="button" class="nav-item" data-nav="activity"><span>Activity</span></button>
+          <button type="button" class="nav-item" data-nav="members"><span>Members</span><span class="nav-badge hidden" id="badge-members"></span></button>
+
+          <p class="side-label">Files</p>
+          <button type="button" class="nav-item" data-nav="files"><span>Tracked files</span><span class="nav-badge hidden" id="badge-files"></span></button>
+          <button type="button" class="nav-item" data-nav="graph"><span>Project graph</span></button>
+        </nav>
+        <footer class="side-foot">
+          <span class="side-host" id="sidebar-host">No repository</span>
+          <span class="side-user" id="sidebar-user">Working locally</span>
         </footer>
       </aside>
 
-      <!-- History -->
-      <aside class="col history" id="history-col">
-        <header class="col-head">
-          <h2>History</h2>
-          <button type="button" class="btn btn-secondary btn-sm" id="branch-filter-btn">All branches</button>
-        </header>
-        <ul id="version-list" class="version-list"></ul>
-      </aside>
-
-      <!-- Main -->
-      <main class="col main">
-        <header class="col-head topbar">
-          <label class="search">
-            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-              <path fill="currentColor" d="M10.68 11.74a6 6 0 1 1 1.06-1.06l3.04 3.04-1.06 1.06-3.04-3.04ZM6.5 11a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Z" />
-            </svg>
-            <input id="search-input" type="text" placeholder="Search files and versions, or ask the assistant..." autocomplete="off" />
-            <kbd>Ctrl K</kbd>
-          </label>
-          <div class="branch-select-wrap">
-            <select id="branch-select" title="Current branch"></select>
+      <!-- Content -->
+      <main class="content-v2" id="content-v2">
+        <!-- Changes (default) -->
+        <section class="changes-home" id="changes-home">
+          <div class="offline-banner hidden" id="offline-banner" role="status">
+            <span class="offline-text" id="offline-text"></span>
+            <button type="button" class="btn btn-secondary btn-sm" id="offline-view-queue">View queue</button>
           </div>
-          <button type="button" class="btn btn-primary" id="ask-ai-btn"><span class="spark">✦</span> Ask AI</button>
-        </header>
 
-        <div class="git-strip hidden" id="git-strip">
-          <span class="git-strip-label" id="git-strip-label">Git</span>
-          <select id="git-branch-select" class="inline-select" title="Git branch"></select>
-          <span class="git-strip-meta" id="git-strip-meta"></span>
-          <span class="git-strip-sync" id="git-strip-sync" title="Remote sync"></span>
-          <button type="button" class="btn btn-secondary btn-sm" id="git-link-btn">Link repo</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="git-fetch-btn">Fetch</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="git-pull-btn">Pull</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="git-push-btn">Push</button>
-          <button type="button" class="btn btn-primary btn-sm" id="git-commit-btn">Commit…</button>
-        </div>
+          <div class="ch-grid">
+            <div class="ch-left">
+              <section class="ch-card" id="changes-card">
+                <header class="ch-card-head">
+                  <h3>Changes</h3>
+                  <span class="ch-count" id="changes-count">0 files</span>
+                </header>
+                <ul class="changes-list" id="changes-list" tabindex="0" aria-label="Changed files"></ul>
+                <div class="ch-empty hidden" id="changes-empty">
+                  <p id="changes-empty-text">No uncommitted changes.</p>
+                  <button type="button" class="btn btn-primary btn-sm hidden" id="changes-link-btn">Link repository</button>
+                </div>
+              </section>
 
-        <div class="main-body">
+              <section class="ch-card" id="snapshots-card">
+                <header class="ch-card-head ch-card-head-stack">
+                  <h3 class="ch-eyebrow" id="snapshots-title">Snapshots since last commit</h3>
+                </header>
+                <ul class="snap-list" id="snap-list"></ul>
+                <button type="button" class="btn btn-secondary btn-block" id="snap-to-commit">Turn snapshots into a commit</button>
+              </section>
+
+              <section class="ch-card commit-box" id="commit-box">
+                <input id="commit-summary" class="ch-input" type="text" placeholder="Summary (required)" autocomplete="off" />
+                <textarea id="commit-desc" class="ch-input ch-textarea" placeholder="Description" rows="3"></textarea>
+                <button type="button" class="btn btn-primary btn-block" id="commit-btn" disabled>Commit</button>
+              </section>
+            </div>
+
+            <div class="ch-right">
+              <section class="ch-card ch-diff" id="ch-diff-card">
+                <header class="ch-diff-head">
+                  <span class="ch-diff-path" id="ch-diff-path">No file selected</span>
+                  <span class="ch-diff-stat" id="ch-diff-stat"></span>
+                </header>
+                <div class="ch-diff-body" id="ch-diff-view">
+                  <div class="diff-empty">Select a changed file to see what changed.</div>
+                </div>
+              </section>
+
+              <section class="ch-card" id="outbox-card">
+                <header class="ch-card-head ch-card-head-stack">
+                  <h3 class="ch-eyebrow" id="outbox-title">Waiting to send</h3>
+                </header>
+                <ul class="outbox-list" id="outbox-list"></ul>
+              </section>
+            </div>
+          </div>
+        </section>
+
+        <!-- Placeholder for screens that arrive later -->
+        <section class="placeholder-panel hidden" id="placeholder-panel">
+          <div class="empty-card">
+            <h2 id="placeholder-title">Coming soon</h2>
+            <p id="placeholder-text">This screen arrives in the next release.</p>
+            <button type="button" class="btn btn-primary" id="placeholder-back">Back to Changes</button>
+          </div>
+        </section>
+
+        <!-- Tracked files (history + file workspace) -->
+        <div class="files-mode hidden" id="files-mode">
+          <aside class="col files-col">
+            <header class="col-head">
+              <h2>Tracked files</h2>
+              <button type="button" class="btn btn-secondary btn-sm" id="nav-stats">Stats</button>
+            </header>
+            <div class="sidebar-body">
+              <div class="sidebar-actions">
+                <button type="button" class="btn btn-primary" id="add-btn"><span class="plus">+</span> Add file</button>
+                <button type="button" class="btn btn-secondary" id="find-btn"><span class="spark">✦</span> Find</button>
+              </div>
+
+              <p class="section-label" id="project-label">Tracked files</p>
+              <ul id="file-list" class="file-list"></ul>
+
+              <p class="section-label">File branches</p>
+              <ul id="branch-list" class="branch-list"></ul>
+              <button type="button" class="btn btn-secondary btn-block" id="create-branch-btn">New branch</button>
+            </div>
+            <footer class="sidebar-foot">
+              <span class="watch-dot" aria-hidden="true"></span>
+              <span id="watch-status">Watching 0 files · up to date</span>
+            </footer>
+          </aside>
+
+          <aside class="col history" id="history-col">
+            <header class="col-head">
+              <h2>History</h2>
+              <button type="button" class="btn btn-secondary btn-sm" id="branch-filter-btn">All branches</button>
+            </header>
+            <ul id="version-list" class="version-list"></ul>
+          </aside>
+
+          <section class="col main files-main">
+            <header class="col-head files-toolbar">
+              <h2>File history</h2>
+              <div class="branch-select-wrap">
+                <select id="branch-select" title="Current branch"></select>
+              </div>
+            </header>
+            <div class="main-body">
           <section class="empty hidden" id="empty-state">
             <div class="empty-card">
               <h2>No file selected</h2>
@@ -241,6 +346,12 @@
             <div id="content-image" class="content-image hidden"></div>
           </section>
 
+            </div>
+          </section>
+        </div>
+
+        <!-- Stats / Graph / Team -->
+        <div class="main-body wide-panels hidden" id="wide-panels">
           <section class="stats-panel hidden" id="stats-panel">
             <div class="file-head row">
               <div>
@@ -324,13 +435,15 @@
             <div class="mr-view hidden" id="mr-view"></div>
           </section>
         </div>
+        </div>
       </main>
 
-      <!-- Assistant -->
-      <aside class="col assistant">
+      <!-- Assistant drawer -->
+      <aside class="col assistant" id="assistant-drawer" aria-hidden="true">
         <header class="col-head">
           <h2>Assistant</h2>
           <span class="pill pill-outline">beta</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="assistant-close" aria-label="Close assistant">Close</button>
         </header>
         <div class="thread" id="thread"></div>
         <form class="composer" id="agent-form">
@@ -339,7 +452,6 @@
         </form>
       </aside>
     </div>
-
     <div id="branch-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="branch-modal-title">
       <div class="modal-card">
         <h3 id="branch-modal-title">New branch</h3>

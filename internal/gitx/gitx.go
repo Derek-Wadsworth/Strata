@@ -69,28 +69,38 @@ func Run(dir string, args ...string) (string, error) {
 
 // Run executes git args in dir.
 func (r *Runner) Run(dir string, args ...string) (string, error) {
+	out, err := r.RunBytes(dir, args...)
+	trimmed := strings.TrimSpace(string(out))
+	if err != nil {
+		return trimmed, err
+	}
+	return trimmed, nil
+}
+
+// RunBytes executes git args in dir and returns raw stdout (stderr merged on error).
+func (r *Runner) RunBytes(dir string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), r.timeout())
 	defer cancel()
 	cmd := exec.CommandContext(ctx, r.bin(), args...)
 	if dir != "" {
 		cmd.Dir = dir
 	}
-	var buf bytes.Buffer
-	cmd.Stdout = &buf
-	cmd.Stderr = &buf
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
 	err := cmd.Run()
-	out := strings.TrimSpace(buf.String())
 	if err != nil {
+		out := strings.TrimSpace(stdout.String() + stderr.String())
 		if errors.Is(err, exec.ErrNotFound) {
-			return out, ErrNotInstalled
+			return stdout.Bytes(), ErrNotInstalled
 		}
 		if ctx.Err() == context.DeadlineExceeded {
-			return out, fmt.Errorf("git %v: timed out after %s", args, r.timeout())
+			return stdout.Bytes(), fmt.Errorf("git %v: timed out after %s", args, r.timeout())
 		}
 		if out == "" {
-			return "", fmt.Errorf("git %v: %w", args, err)
+			return stdout.Bytes(), fmt.Errorf("git %v: %w", args, err)
 		}
-		return out, fmt.Errorf("git %v: %w\n%s", args, err, out)
+		return stdout.Bytes(), fmt.Errorf("git %v: %w\n%s", args, err, out)
 	}
-	return out, nil
+	return stdout.Bytes(), nil
 }

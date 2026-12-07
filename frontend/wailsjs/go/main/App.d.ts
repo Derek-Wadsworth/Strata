@@ -16,6 +16,8 @@ export function AddHostMember(arg1:string,arg2:string):Promise<void>;
 
 export function AnalyzeImageDiff(arg1:string,arg2:number,arg3:number,arg4:number):Promise<imagediff.Analysis>;
 
+export function CancelOutboxItem(arg1:number):Promise<void>;
+
 export function CheckoutBranch(arg1:string,arg2:string):Promise<void>;
 
 export function CreateBranch(arg1:string,arg2:string,arg3:number):Promise<main.BranchInfo>;
@@ -25,6 +27,8 @@ export function CreateHostMergeRequest(arg1:string,arg2:string,arg3:string,arg4:
 export function CurrentBranch(arg1:string):Promise<string>;
 
 export function DiffVersions(arg1:string,arg2:number,arg3:number):Promise<main.DiffInfo>;
+
+export function DiffWorkingTree(arg1:string,arg2:string):Promise<main.DiffInfo>;
 
 export function GetDashboard():Promise<stats.Dashboard>;
 
@@ -51,6 +55,8 @@ export function GetVersionMedia(arg1:string,arg2:number):Promise<main.MediaInfo>
 export function GitCheckoutBranch(arg1:string,arg2:string):Promise<void>;
 
 export function GitCommitFiles(arg1:string,arg2:string):Promise<tracker.GitCommitResult>;
+
+export function GitCommitSelected(arg1:string,arg2:string,arg3:Array<string>):Promise<tracker.GitCommitResult>;
 
 export function GitCreateBranch(arg1:string,arg2:string):Promise<void>;
 
@@ -82,6 +88,8 @@ export function ListFiles():Promise<Array<main.FileInfo>>;
 
 export function ListGitBranches(arg1:string):Promise<Array<string>>;
 
+export function ListGitRepos():Promise<Array<main.GitRepoInfo>>;
+
 export function ListHostActivity(arg1:string,arg2:number):Promise<Array<host.ActivityEvent>>;
 
 export function ListHostMRComments(arg1:string,arg2:number):Promise<Array<host.MRComment>>;
@@ -91,6 +99,10 @@ export function ListHostMergeRequests(arg1:string):Promise<api.HostMRList>;
 export function ListHostProjects():Promise<Array<main.HostProjectInfo>>;
 
 export function ListHostWorkflowRuns(arg1:string,arg2:string):Promise<Array<host.WorkflowRun>>;
+
+export function ListOutbox():Promise<Array<main.OutboxItemInfo>>;
+
+export function ListSnapshotsSinceCommit(arg1:string,arg2:number):Promise<Array<main.SnapshotSinceCommitInfo>>;
 
 export function MergeHostMergeRequest(arg1:string,arg2:number,arg3:boolean):Promise<host.MergeRequest>;
 

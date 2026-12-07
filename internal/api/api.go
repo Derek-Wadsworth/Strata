@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/Derek-Wadsworth/Strata/internal/appdata"
@@ -201,6 +202,152 @@ func (c *Client) GitCreateBranch(path, branch string) error {
 // GitCommit commits dirty Strata-tracked files in the repo containing path.
 func (c *Client) GitCommit(path, message string) (tracker.GitCommitResult, error) {
 	return c.tracker.GitCommit(path, message)
+}
+
+// GitCommitPaths stages and commits the given repo-relative paths.
+func (c *Client) GitCommitPaths(path, message string, relPaths []string) (tracker.GitCommitResult, error) {
+	return c.tracker.GitCommitPaths(path, message, relPaths)
+}
+
+// DiffWorkingTreeFile returns a structured working-tree diff for a file under a repo.
+func (c *Client) DiffWorkingTreeFile(repoPath, relPath string) (tracker.DiffResult, error) {
+	root, err := gitx.Root(repoPath)
+	if err != nil {
+		return tracker.DiffResult{}, err
+	}
+	res, err := gitx.DiffWorkingTree(root, relPath)
+	if err != nil {
+		return tracker.DiffResult{}, err
+	}
+	abs := filepath.Join(root, filepath.FromSlash(relPath))
+	kind := "text"
+	if res.Binary {
+		kind = "generic"
+	}
+	var sizeB int64
+	if fi, err := os.Stat(abs); err == nil {
+		sizeB = fi.Size()
+	}
+	return tracker.DiffResult{
+		Path:    abs,
+		FromVer: 0,
+		ToVer:   0,
+		Kind:    kind,
+		Plugin:  "git-working-tree",
+		Format:  filepath.Ext(relPath),
+		SizeB:   sizeB,
+		Diff:    res,
+	}, nil
+}
+
+// OutboxItemInfo is a pending network action for the UI.
+type OutboxItemInfo struct {
+	ID        int64  `json:"id"`
+	Kind      string `json:"kind"`
+	Payload   string `json:"payload"`
+	CreatedAt string `json:"createdAt"`
+	Attempts  int    `json:"attempts"`
+	LastError string `json:"lastError"`
+}
+
+// ListOutbox returns pending outbox items oldest-first.
+func (c *Client) ListOutbox() ([]OutboxItemInfo, error) {
+	items, err := c.database.ListOutbox()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]OutboxItemInfo, 0, len(items))
+	for _, it := range items {
+		out = append(out, OutboxItemInfo{
+			ID:        it.ID,
+			Kind:      it.Kind,
+			Payload:   it.Payload,
+			CreatedAt: it.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+			Attempts:  it.Attempts,
+			LastError: it.LastError,
+		})
+	}
+	return out, nil
+}
+
+// CancelOutboxItem drops a pending outbox action.
+func (c *Client) CancelOutboxItem(id int64) error {
+	return c.database.DeleteOutbox(id)
+}
+
+// SnapshotSinceCommit is one auto-save since the current HEAD.
+type SnapshotSinceCommit struct {
+	Path      string `json:"path"`
+	Version   int    `json:"version"`
+	CreatedAt string `json:"createdAt"`
+	Cause     string `json:"cause"`
+	Title     string `json:"title"`
+}
+
+// ListSnapshotsSinceCommit returns recent save snapshots on HEAD for files under the repo.
+func (c *Client) ListSnapshotsSinceCommit(repoPath string, limit int) ([]SnapshotSinceCommit, error) {
+	if limit <= 0 {
+		limit = 12
+	}
+	root, err := gitx.Root(repoPath)
+	if err != nil {
+		return nil, err
+	}
+	oid, err := gitx.HeadOID(root)
+	if err != nil {
+		return nil, err
+	}
+	files, err := c.tracker.List()
+	if err != nil {
+		return nil, err
+	}
+	rootClean := filepath.Clean(root)
+	var out []SnapshotSinceCommit
+	for _, f := range files {
+		if !pathUnderRoot(f.Path, rootClean) {
+			continue
+		}
+		hist, err := c.tracker.History(f.Path)
+		if err != nil {
+			continue
+		}
+		for i := len(hist) - 1; i >= 0; i-- {
+			h := hist[i]
+			if h.Cause != "" && h.Cause != db.CauseSave {
+				continue
+			}
+			if oid != "" && h.BaseCommit != "" && h.BaseCommit != oid {
+				continue
+			}
+			if oid != "" && h.BaseCommit == "" {
+				continue
+			}
+			out = append(out, SnapshotSinceCommit{
+				Path:      f.Path,
+				Version:   h.Number,
+				CreatedAt: h.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+				Cause:     h.Cause,
+				Title:     h.Title,
+			})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt > out[j].CreatedAt })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func pathUnderRoot(path, root string) bool {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(root, abs)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // SyncStatus returns connectivity / outbox indicator state.

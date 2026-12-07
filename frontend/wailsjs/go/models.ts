@@ -104,6 +104,10 @@ export namespace gitx {
 	    code: string;
 	    staged: boolean;
 	    dirty: boolean;
+	    added: number;
+	    removed: number;
+	    binary: boolean;
+	    label: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new FileChange(source);
@@ -115,6 +119,10 @@ export namespace gitx {
 	        this.code = source["code"];
 	        this.staged = source["staged"];
 	        this.dirty = source["dirty"];
+	        this.added = source["added"];
+	        this.removed = source["removed"];
+	        this.binary = source["binary"];
+	        this.label = source["label"];
 	    }
 	}
 
@@ -782,6 +790,22 @@ export namespace main {
 	        this.addedAt = source["addedAt"];
 	    }
 	}
+	export class GitRepoInfo {
+	    id: number;
+	    rootPath: string;
+	    label: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new GitRepoInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.rootPath = source["rootPath"];
+	        this.label = source["label"];
+	    }
+	}
 	export class GitStatusInfo {
 	    available: boolean;
 	    linked: boolean;
@@ -896,6 +920,28 @@ export namespace main {
 	        this.isImage = source["isImage"];
 	    }
 	}
+	export class OutboxItemInfo {
+	    id: number;
+	    kind: string;
+	    payload: string;
+	    createdAt: string;
+	    attempts: number;
+	    lastError: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new OutboxItemInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.kind = source["kind"];
+	        this.payload = source["payload"];
+	        this.createdAt = source["createdAt"];
+	        this.attempts = source["attempts"];
+	        this.lastError = source["lastError"];
+	    }
+	}
 	export class PreviewInfo {
 	    path: string;
 	    version: number;
@@ -942,6 +988,26 @@ export namespace main {
 	        this.restoredVersion = source["restoredVersion"];
 	        this.createdSafetyNet = source["createdSafetyNet"];
 	        this.safetyVersionNum = source["safetyVersionNum"];
+	    }
+	}
+	export class SnapshotSinceCommitInfo {
+	    path: string;
+	    version: number;
+	    createdAt: string;
+	    cause: string;
+	    title: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SnapshotSinceCommitInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.version = source["version"];
+	        this.createdAt = source["createdAt"];
+	        this.cause = source["cause"];
+	        this.title = source["title"];
 	    }
 	}
 	export class SyncStatusInfo {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -561,6 +562,144 @@ func (a *App) GitCommitFiles(path, message string) (tracker.GitCommitResult, err
 		return tracker.GitCommitResult{}, fmt.Errorf("app not ready")
 	}
 	return a.client.GitCommit(path, message)
+}
+
+// GitCommitSelected stages and commits the given repo-relative paths.
+func (a *App) GitCommitSelected(path, message string, relPaths []string) (tracker.GitCommitResult, error) {
+	if a.client == nil {
+		return tracker.GitCommitResult{}, fmt.Errorf("app not ready")
+	}
+	return a.client.GitCommitPaths(path, message, relPaths)
+}
+
+// DiffWorkingTree compares one file's working tree against HEAD.
+func (a *App) DiffWorkingTree(repoPath, relPath string) (DiffInfo, error) {
+	if a.client == nil {
+		return DiffInfo{}, fmt.Errorf("app not ready")
+	}
+	res, err := a.client.DiffWorkingTreeFile(repoPath, relPath)
+	if err != nil {
+		return DiffInfo{}, err
+	}
+	out := DiffInfo{
+		Path:         res.Path,
+		FromVer:      0,
+		ToVer:        0,
+		Kind:         res.Kind,
+		Plugin:       res.Plugin,
+		Format:       res.Format,
+		SizeFrom:     res.SizeA,
+		SizeTo:       res.SizeB,
+		Binary:       res.Diff.Binary || res.Kind != "text",
+		IsImage:      media.IsImagePath(relPath),
+		LinesAdded:   res.Diff.LinesAdded,
+		LinesRemoved: res.Diff.LinesRemoved,
+		Lines:        make([]DiffLineInfo, 0),
+	}
+	for _, hunk := range res.Diff.Hunks {
+		for _, line := range hunk.Lines {
+			out.Lines = append(out.Lines, DiffLineInfo{
+				Op:    opName(line.Op),
+				Text:  line.Text,
+				OldNo: line.OldNo,
+				NewNo: line.NewNo,
+			})
+		}
+	}
+	return out, nil
+}
+
+// GitRepoInfo is a linked repository for the switcher.
+type GitRepoInfo struct {
+	ID       int64  `json:"id"`
+	RootPath string `json:"rootPath"`
+	Label    string `json:"label"`
+}
+
+// ListGitRepos returns linked Git roots for the repository switcher.
+func (a *App) ListGitRepos() ([]GitRepoInfo, error) {
+	if a.client == nil {
+		return nil, fmt.Errorf("app not ready")
+	}
+	repos, err := a.client.ListGitRepos()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]GitRepoInfo, 0, len(repos))
+	for _, r := range repos {
+		label := filepath.Base(r.RootPath)
+		parent := filepath.Base(filepath.Dir(r.RootPath))
+		if parent != "" && parent != "." && parent != string(filepath.Separator) {
+			label = parent + " / " + label
+		}
+		out = append(out, GitRepoInfo{ID: r.ID, RootPath: r.RootPath, Label: label})
+	}
+	return out, nil
+}
+
+// OutboxItemInfo is a pending network action.
+type OutboxItemInfo struct {
+	ID        int64  `json:"id"`
+	Kind      string `json:"kind"`
+	Payload   string `json:"payload"`
+	CreatedAt string `json:"createdAt"`
+	Attempts  int    `json:"attempts"`
+	LastError string `json:"lastError"`
+}
+
+// ListOutbox returns queued offline actions.
+func (a *App) ListOutbox() ([]OutboxItemInfo, error) {
+	if a.client == nil {
+		return nil, fmt.Errorf("app not ready")
+	}
+	items, err := a.client.ListOutbox()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]OutboxItemInfo, 0, len(items))
+	for _, it := range items {
+		out = append(out, OutboxItemInfo{
+			ID: it.ID, Kind: it.Kind, Payload: it.Payload,
+			CreatedAt: it.CreatedAt, Attempts: it.Attempts, LastError: it.LastError,
+		})
+	}
+	return out, nil
+}
+
+// CancelOutboxItem removes a queued action.
+func (a *App) CancelOutboxItem(id int64) error {
+	if a.client == nil {
+		return fmt.Errorf("app not ready")
+	}
+	return a.client.CancelOutboxItem(id)
+}
+
+// SnapshotSinceCommitInfo is a save since the current HEAD.
+type SnapshotSinceCommitInfo struct {
+	Path      string `json:"path"`
+	Version   int    `json:"version"`
+	CreatedAt string `json:"createdAt"`
+	Cause     string `json:"cause"`
+	Title     string `json:"title"`
+}
+
+// ListSnapshotsSinceCommit returns recent auto-saves on the current HEAD.
+func (a *App) ListSnapshotsSinceCommit(repoPath string, limit int) ([]SnapshotSinceCommitInfo, error) {
+	if a.client == nil {
+		return nil, fmt.Errorf("app not ready")
+	}
+	items, err := a.client.ListSnapshotsSinceCommit(repoPath, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SnapshotSinceCommitInfo, 0, len(items))
+	for _, it := range items {
+		out = append(out, SnapshotSinceCommitInfo{
+			Path: it.Path, Version: it.Version, CreatedAt: it.CreatedAt,
+			Cause: it.Cause, Title: it.Title,
+		})
+	}
+	return out, nil
 }
 
 // SyncStatusInfo is the offline / last-synced indicator for the GUI.

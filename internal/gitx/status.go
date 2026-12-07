@@ -7,10 +7,14 @@ import (
 
 // FileChange is one changed path from porcelain status.
 type FileChange struct {
-	Path   string `json:"path"`
-	Code   string `json:"code"` // e.g. "1 .M", "?", "u"
-	Staged bool   `json:"staged"`
-	Dirty  bool   `json:"dirty"`
+	Path    string `json:"path"`
+	Code    string `json:"code"` // e.g. "1 .M", "?", "u"
+	Staged  bool   `json:"staged"`
+	Dirty   bool   `json:"dirty"`
+	Added   int    `json:"added"`
+	Removed int    `json:"removed"`
+	Binary  bool   `json:"binary"`
+	Label   string `json:"label"` // "new", "changed", "deleted", or "+N −M"
 }
 
 // Status is a parsed git status --porcelain=v2 --branch snapshot.
@@ -42,6 +46,7 @@ func (r *Runner) StatusOf(path string) (Status, error) {
 	}
 	st := ParseStatus(out)
 	st.Root = root
+	r.enrichNumstat(&st)
 	return st, nil
 }
 
