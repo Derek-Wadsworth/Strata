@@ -31,6 +31,7 @@ import { openProjectMRs, closeProjectMRs } from "./mergeRequests.js";
 import { openProjectRuns } from "./workflowRuns.js";
 import { renderActivityFeed } from "./activity.js";
 import { initChangesHome, refreshChangesHome, setNavBadge } from "./changesHome.js";
+import { initMrsHome, refreshMrsHome } from "./mrsHome.js";
 import { EventsOn } from "../wailsjs/runtime/runtime.js";
 import { laneOf, versionsOnBranch, versionVisibleOnBranch } from "./branches.js";
 import {
@@ -60,6 +61,7 @@ const workspaceEl = $("workspace");
 const statsPanelEl = $("stats-panel");
 const graphPanelEl = $("graph-panel");
 const changesHomeEl = $("changes-home");
+const mrsHomeEl = $("mrs-home");
 const placeholderEl = $("placeholder-panel");
 const filesModeEl = $("files-mode");
 const widePanelsEl = $("wide-panels");
@@ -105,7 +107,7 @@ let fromVersion = null;
 let activeView = "diff"; // diff | content
 let diffMode = "side"; // inline | side (text)
 let imageDiffMode = "side"; // swipe | side | onion | diff
-let appMode = "changes"; // changes | files | stats | graph | team | placeholder
+let appMode = "changes"; // changes | mrs | files | stats | graph | team | placeholder
 let activeNav = "changes";
 let showAllBranches = true;
 let searchQuery = "";
@@ -247,7 +249,7 @@ const NAV_ROUTES = {
   history: "files",
   branches: "files",
   snapshots: "placeholder",
-  mrs: "team",
+  mrs: "mrs",
   pipelines: "team",
   activity: "team",
   members: "team",
@@ -257,6 +259,7 @@ const NAV_ROUTES = {
 
 const DEFAULT_NAV = {
   changes: "changes",
+  mrs: "mrs",
   files: "files",
   stats: "files",
   graph: "graph",
@@ -283,14 +286,17 @@ function setAppMode(mode, nav) {
   setNavActive(nav || DEFAULT_NAV[mode] || "changes");
   const wide = mode === "stats" || mode === "graph" || mode === "team";
   changesHomeEl.classList.toggle("hidden", mode !== "changes");
+  mrsHomeEl.classList.toggle("hidden", mode !== "mrs");
   placeholderEl.classList.toggle("hidden", mode !== "placeholder");
   filesModeEl.classList.toggle("hidden", mode !== "files");
   widePanelsEl.classList.toggle("hidden", !wide);
   statsPanelEl.classList.toggle("hidden", mode !== "stats");
   graphPanelEl.classList.toggle("hidden", mode !== "graph");
   teamPanelEl.classList.toggle("hidden", mode !== "team");
+  if (mode !== "mrs" && mode !== "team") closeProjectMRs();
   updateMainVisibility();
   if (mode === "changes") refreshChangesHome().catch(() => {});
+  if (mode === "mrs") refreshMrsHome().catch(() => {});
   if (mode === "stats") loadDashboard();
   if (mode === "graph") loadGraph();
   if (mode === "team") refreshHostTeam();
@@ -2179,6 +2185,8 @@ initChangesHome({
     refreshFiles(selectedPath).catch(() => {});
   },
 });
+
+initMrsHome({ toast: showToast });
 
 initAuthLanding({
   toast: showToast,

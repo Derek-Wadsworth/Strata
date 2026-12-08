@@ -226,6 +226,29 @@
           </div>
         </section>
 
+        <!-- Merge requests (Screen 4) -->
+        <section class="mrs-home hidden" id="mrs-home">
+          <header class="mrs-page-head">
+            <div>
+              <h2 id="mrs-title">Merge requests</h2>
+              <p class="mrs-subtitle" id="mrs-subtitle">No host project</p>
+            </div>
+            <button type="button" class="btn btn-primary" id="mrs-new-btn" disabled>New merge request</button>
+          </header>
+          <div class="mrs-cache-strip hidden" id="mrs-cache-strip" role="status"></div>
+          <div class="mrs-toolbar">
+            <div class="mrs-tabs" id="mrs-tabs" role="tablist" aria-label="Merge request state"></div>
+            <label class="mrs-filter-wrap">
+              <input id="mrs-filter" type="search" placeholder="Filter by title or author…" autocomplete="off" />
+            </label>
+          </div>
+          <ul class="mrs-list" id="mrs-list" aria-label="Merge requests"></ul>
+          <div class="mrs-empty hidden" id="mrs-empty"></div>
+        </section>
+
+        <!-- MR detail / create overlay (shared with Team) -->
+        <div class="mr-view hidden" id="mr-view"></div>
+
         <!-- Placeholder for screens that arrive later -->
         <section class="placeholder-panel hidden" id="placeholder-panel">
           <div class="empty-card">
@@ -432,7 +455,6 @@
               </div>
               <ul id="host-project-list" class="host-project-list"></ul>
             </div>
-            <div class="mr-view hidden" id="mr-view"></div>
           </section>
         </div>
         </div>

@@ -100,6 +100,8 @@ const state = {
   project: null, // { slug, name, defaultBranch }
   onBack: null,
   toast: () => {},
+  /** When true, detail/new "Back" returns to the caller (Screen 4) instead of the embedded list. */
+  externalShell: false,
 };
 
 function view() {
@@ -118,13 +120,44 @@ export function openProjectMRs(project, { onBack, toast }) {
   state.project = project;
   state.onBack = onBack;
   state.toast = toast || (() => {});
+  state.externalShell = false;
   view().classList.remove("hidden");
   return showList();
+}
+
+/** Open one MR's detail from Screen 4. Back returns via onBack. */
+export function openMRDetail(project, number, { onBack, toast } = {}) {
+  state.project = project;
+  state.onBack = onBack || null;
+  state.toast = toast || (() => {});
+  state.externalShell = true;
+  view().classList.remove("hidden");
+  return showDetail(number);
+}
+
+/** Open the create form from Screen 4. */
+export function openNewMR(project, { onBack, toast, defaultSource } = {}) {
+  state.project = project;
+  state.onBack = onBack || null;
+  state.toast = toast || (() => {});
+  state.externalShell = true;
+  view().classList.remove("hidden");
+  return showNew(defaultSource || "");
 }
 
 export function closeProjectMRs() {
   view().classList.add("hidden");
   setBody("");
+  state.externalShell = false;
+}
+
+function leaveDetailOrList() {
+  if (state.externalShell && state.onBack) {
+    closeProjectMRs();
+    state.onBack();
+    return;
+  }
+  showList();
 }
 
 function headerHTML(title) {
@@ -183,7 +216,7 @@ async function showList() {
   }
 }
 
-function showNew() {
+function showNew(defaultSource = "") {
   const defaultTarget = state.project?.defaultBranch || "main";
   setBody(`${headerHTML("New merge request")}
     <form class="team-layout" id="mr-new-form">
@@ -193,7 +226,7 @@ function showNew() {
       </label>
       <label class="field">
         Source branch
-        <input id="mr-source" type="text" required placeholder="feature" />
+        <input id="mr-source" type="text" required placeholder="feature" value="${escapeHtml(defaultSource)}" />
       </label>
       <label class="field">
         Target branch
@@ -208,8 +241,8 @@ function showNew() {
         <button type="button" class="btn btn-secondary" id="mr-cancel-btn">Cancel</button>
       </div>
     </form>`);
-  bindBack(() => showList());
-  $("mr-cancel-btn").addEventListener("click", () => showList());
+  bindBack(() => leaveDetailOrList());
+  $("mr-cancel-btn").addEventListener("click", () => leaveDetailOrList());
   $("mr-new-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
@@ -229,8 +262,8 @@ function showNew() {
 }
 
 async function showDetail(number) {
-  setBody(`${headerHTML(`!${number}`)}<div id="mr-detail-body"><p class="team-hint">Loadingâ€¦</p></div>`);
-  bindBack(() => showList());
+  setBody(`${headerHTML(`!${number}`)}<div id="mr-detail-body"><p class="team-hint">Loading…</p></div>`);
+  bindBack(() => leaveDetailOrList());
   const body = $("mr-detail-body");
   try {
     const [mr, diff, comments] = await Promise.all([
