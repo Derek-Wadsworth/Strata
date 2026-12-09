@@ -6,13 +6,11 @@ import {
   ListHostMergeRequests,
   CreateHostMergeRequest,
   GetHostMergeRequest,
-  GetHostMergeRequestDiff,
-  ListHostMRComments,
-  AddHostMRComment,
-  MergeHostMergeRequest,
   GetHostMergeRequestConflicts,
   ResolveHostMergeRequest,
 } from "../wailsjs/go/main/App.js";
+import { openMRReview } from "./mrReview.js";
+import { openConflictResolver, closeConflictResolver } from "./conflictResolver.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -84,12 +82,6 @@ export function buildResolveInput(report, picks) {
   return { source: report.source, target: report.target, files };
 }
 
-const WHOLE_REASONS = {
-  binary: "Binary file changed on both branches.",
-  "delete-vs-modify": "Deleted on one branch and changed on the other.",
-  other: "This file can't be merged line by line.",
-};
-
 export function formatWhen(iso) {
   if (!iso) return "";
   const d = new Date(iso);
@@ -109,6 +101,7 @@ function view() {
 }
 
 function setBody(html) {
+  closeConflictResolver();
   view().innerHTML = html;
 }
 
@@ -146,6 +139,7 @@ export function openNewMR(project, { onBack, toast, defaultSource } = {}) {
 }
 
 export function closeProjectMRs() {
+  closeConflictResolver();
   view().classList.add("hidden");
   setBody("");
   state.externalShell = false;
@@ -261,257 +255,66 @@ function showNew(defaultSource = "") {
   });
 }
 
-async function showDetail(number) {
-  setBody(`${headerHTML(`!${number}`)}<div id="mr-detail-body"><p class="team-hint">Loading…</p></div>`);
-  bindBack(() => leaveDetailOrList());
-  const body = $("mr-detail-body");
-  try {
-    const [mr, diff, comments] = await Promise.all([
-      GetHostMergeRequest(state.project.slug, number),
-      GetHostMergeRequestDiff(state.project.slug, number),
-      ListHostMRComments(state.project.slug, number),
-    ]);
-    body.innerHTML = detailHTML(mr, diff, comments || []);
-    bindDetail(mr, number);
-  } catch (err) {
-    body.innerHTML = `<div class="history-empty">${escapeHtml(String(err))}</div>`;
-  }
-}
-
-function detailHTML(mr, diff, comments) {
-  const open = mr.state === "open";
-  const mergeHint = open
-    ? mr.mergeable
-      ? `<span class="mr-badge mr-ok">clean merge</span>`
-      : `<span class="mr-badge mr-conflict">conflicts</span>`
-    : "";
-  const mergeBtn = open
-    ? `<button type="button" class="btn btn-primary" id="mr-merge-btn" ${mr.mergeable ? "" : "disabled"}>Merge</button>
-       <button type="button" class="btn btn-secondary" id="mr-squash-btn" ${mr.mergeable ? "" : "disabled"}>Squash and merge</button>`
-    : "";
-  const resolveBtn =
-    open && !mr.mergeable
-      ? `<button type="button" class="btn btn-secondary" id="mr-resolve-btn">Resolve conflicts</button>`
-      : "";
-  return `
-    <div class="mr-meta">
-      <div class="mr-item-main">
-        <strong>${escapeHtml(mr.title)}</strong>
-        <span class="mr-badge mr-${escapeHtml(mr.state)}">${escapeHtml(mr.state)}</span>
-        ${mergeHint}
-      </div>
-      <div class="file-path">${escapeHtml(mr.sourceBranch)} â†’ ${escapeHtml(mr.targetBranch)} Â· ${escapeHtml(mr.author)} Â· ${escapeHtml(formatWhen(mr.createdAt))}</div>
-      ${mr.description ? `<p class="mr-desc">${escapeHtml(mr.description)}</p>` : ""}
-      <div class="team-toolbar">${mergeBtn}${resolveBtn}</div>
-    </div>
-    <h3 class="mr-section">Changes</h3>
-    <div class="mr-diff">${renderDiffHTML(diff)}</div>
-    <h3 class="mr-section">Comments</h3>
-    <div class="mr-comments">${
-      comments.length
-        ? comments
-            .map(
-              (c) => `<div class="mr-comment">
-                  <div class="file-path"><strong>${escapeHtml(c.author)}</strong> Â· ${escapeHtml(formatWhen(c.createdAt))}</div>
-                  <div class="mr-comment-body">${escapeHtml(c.body)}</div>
-                </div>`
-            )
-            .join("")
-        : `<div class="history-empty">No comments yet.</div>`
-    }</div>
-    <form class="mr-composer" id="mr-comment-form">
-      <textarea id="mr-comment-body" rows="3" placeholder="Leave a comment"></textarea>
-      <div class="team-toolbar">
-        <button type="submit" class="btn btn-primary">Comment</button>
-      </div>
-    </form>`;
-}
-
-function bindDetail(mr, number) {
-  const resolveBtn = $("mr-resolve-btn");
-  if (resolveBtn) resolveBtn.addEventListener("click", () => showConflicts(number));
-  const doMerge = async (squash) => {
-    const label = squash ? "Squash-merge" : "Merge";
-    if (!window.confirm(`${label} !${mr.number} into ${mr.targetBranch}?`)) return;
-    const mergeBtn = $("mr-merge-btn");
-    const squashBtn = $("mr-squash-btn");
-    if (mergeBtn) mergeBtn.disabled = true;
-    if (squashBtn) squashBtn.disabled = true;
-    try {
-      await MergeHostMergeRequest(state.project.slug, mr.number, squash);
-      state.toast(squash ? `Squash-merged !${mr.number}` : `Merged !${mr.number}`);
-    } catch (err) {
-      const msg = String(err);
-      state.toast(msg.includes("merge conflict") ? "This merge has conflicts. Resolve them in your branch, then try again." : msg);
-    }
-    showDetail(number);
-  };
-  const mergeBtn = $("mr-merge-btn");
-  if (mergeBtn) mergeBtn.addEventListener("click", () => doMerge(false));
-  const squashBtn = $("mr-squash-btn");
-  if (squashBtn) squashBtn.addEventListener("click", () => doMerge(true));
-  $("mr-comment-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const box = $("mr-comment-body");
-    const text = box.value.trim();
-    if (!text) return;
-    try {
-      const res = await AddHostMRComment(state.project.slug, number, text);
-      state.toast(res.queued ? "Offline: comment saved and will post when connected" : "Comment posted");
-      showDetail(number);
-    } catch (err) {
-      state.toast(String(err));
-    }
+function showDetail(number) {
+  closeConflictResolver();
+  return openMRReview(view(), {
+    project: state.project,
+    number,
+    toast: state.toast,
+    onBack: () => leaveDetailOrList(),
+    onResolveConflicts: () => showConflicts(number),
   });
 }
 
-/* ———————————————————— Conflict resolution ———————————————————— */
+/* â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€” Conflict resolution (Screen 6) â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€” */
+
+let conflictToken = 0;
 
 async function showConflicts(number) {
-  setBody(`${headerHTML(`Resolve conflicts · !${number}`)}<div id="mr-conflict-body"><p class="team-hint">Loading…</p></div>`);
+  const token = ++conflictToken;
+  setBody(`<div class="mrr">
+      <button type="button" class="mrr-back" id="mr-back-btn">â€¹ Merge request !${number}</button>
+      <div class="mrr-loading" id="mr-conflict-body">Loading conflictsâ€¦</div>
+    </div>`);
   bindBack(() => showDetail(number));
-  const body = $("mr-conflict-body");
   try {
     const [mr, report] = await Promise.all([
       GetHostMergeRequest(state.project.slug, number),
       GetHostMergeRequestConflicts(state.project.slug, number),
     ]);
+    if (token !== conflictToken || !$("mr-conflict-body")) return;
     if (report.clean || !(report.files || []).length) {
-      body.innerHTML = `<div class="history-empty">No conflicts left. You can merge now.</div>`;
-      return;
-    }
-    renderConflicts(body, number, mr, report);
-  } catch (err) {
-    body.innerHTML = `<div class="history-empty">${escapeHtml(String(err))}</div>`;
-  }
-}
-
-function sideText(text) {
-  return text === "" ? `<span class="mr-hunk-empty">(no lines on this side)</span>` : escapeHtml(text);
-}
-
-function hunkHTML(fileIdx, hunkIdx, hunk, mr) {
-  return `<div class="mr-hunk" data-file="${fileIdx}" data-hunk="${hunkIdx}">
-      <div class="mr-hunk-sides">
-        <div class="mr-hunk-side mr-hunk-target">
-          <div class="mr-hunk-label">${escapeHtml(mr.targetBranch)} (target)</div>
-          <pre>${sideText(hunk.target)}</pre>
-        </div>
-        <div class="mr-hunk-side mr-hunk-source">
-          <div class="mr-hunk-label">${escapeHtml(mr.sourceBranch)} (source)</div>
-          <pre>${sideText(hunk.source)}</pre>
-        </div>
-      </div>
-      <div class="mr-hunk-actions">
-        <button type="button" class="btn btn-secondary btn-sm" data-choice="target">Keep target</button>
-        <button type="button" class="btn btn-secondary btn-sm" data-choice="source">Keep source</button>
-        <button type="button" class="btn btn-secondary btn-sm" data-choice="both">Keep both</button>
-        <button type="button" class="btn btn-secondary btn-sm" data-choice="custom">Edit…</button>
-      </div>
-      <textarea class="mr-hunk-edit hidden" rows="4" spellcheck="false"></textarea>
-    </div>`;
-}
-
-function wholeFileHTML(fileIdx, file) {
-  const targetLabel = file.targetHasFile ? "Keep target's version" : "Delete the file (target has none)";
-  const sourceLabel = file.sourceHasFile ? "Keep source's version" : "Delete the file (source has none)";
-  return `<div class="mr-hunk" data-file="${fileIdx}">
-      <p class="team-hint">${escapeHtml(WHOLE_REASONS[file.reason] || WHOLE_REASONS.other)}</p>
-      <div class="mr-hunk-actions">
-        <button type="button" class="btn btn-secondary btn-sm" data-choice="target">${escapeHtml(targetLabel)}</button>
-        <button type="button" class="btn btn-secondary btn-sm" data-choice="source">${escapeHtml(sourceLabel)}</button>
-      </div>
-    </div>`;
-}
-
-function renderConflicts(body, number, mr, report) {
-  const picks = emptyPicks(report);
-  const total = countChoices(picks);
-
-  body.innerHTML = `
-    <p class="team-hint">Choose how to resolve each conflict. Saving adds a commit to
-      <strong>${escapeHtml(mr.sourceBranch)}</strong> that merges in <strong>${escapeHtml(mr.targetBranch)}</strong>,
-      and then the merge request can be merged.</p>
-    ${report.files
-      .map((file, i) => {
-        const inner =
-          file.kind === "text"
-            ? file.hunks.map((h, j) => hunkHTML(i, j, h, mr)).join("")
-            : wholeFileHTML(i, file);
-        return `<div class="mr-conflict-file"><h3 class="mr-conflict-path">${escapeHtml(file.path)}</h3>${inner}</div>`;
-      })
-      .join("")}
-    <div class="team-toolbar">
-      <button type="button" class="btn btn-primary" id="mr-resolve-save" disabled>Resolve and commit</button>
-      <span class="team-hint" id="mr-resolve-progress"></span>
-    </div>`;
-
-  const saveBtn = $("mr-resolve-save");
-  const progress = $("mr-resolve-progress");
-  const refresh = () => {
-    const left = countUnresolved(picks);
-    saveBtn.disabled = left > 0;
-    progress.textContent = left > 0 ? `${total - left} of ${total} chosen` : "All conflicts chosen";
-  };
-  refresh();
-
-  const locate = (el) => {
-    const box = el.closest(".mr-hunk");
-    return {
-      box,
-      file: Number(box.dataset.file),
-      hunk: box.dataset.hunk === undefined ? null : Number(box.dataset.hunk),
-    };
-  };
-
-  body.addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-choice]");
-    if (!btn) return;
-    const { box, file, hunk } = locate(btn);
-    const choice = btn.dataset.choice;
-    box.querySelectorAll("[data-choice]").forEach((b) => {
-      b.classList.toggle("active", b === btn);
-    });
-    if (hunk === null) {
-      picks[file] = choice;
-    } else {
-      const edit = box.querySelector(".mr-hunk-edit");
-      const prev = picks[file][hunk];
-      if (choice === "custom") {
-        // Start the editor from the target's lines unless the user already typed something.
-        if (!prev || prev.choice !== "custom") edit.value = report.files[file].hunks[hunk].target;
-        picks[file][hunk] = { choice, text: edit.value };
-      } else {
-        picks[file][hunk] = { choice, text: "" };
-      }
-      edit.classList.toggle("hidden", choice !== "custom");
-    }
-    refresh();
-  });
-
-  body.addEventListener("input", (e) => {
-    if (!e.target.classList.contains("mr-hunk-edit")) return;
-    const { file, hunk } = locate(e.target);
-    picks[file][hunk] = { choice: "custom", text: e.target.value };
-  });
-
-  saveBtn.addEventListener("click", async () => {
-    const input = buildResolveInput(report, picks);
-    if (!input) {
-      state.toast("Choose a resolution for every conflict first");
-      return;
-    }
-    saveBtn.disabled = true;
-    try {
-      await ResolveHostMergeRequest(state.project.slug, number, input);
-      state.toast("Conflicts resolved. The merge request is ready to merge.");
+      state.toast("No conflicts left. You can merge now.");
       showDetail(number);
-    } catch (err) {
-      const msg = String(err);
-      state.toast(msg);
-      // If the branches moved, the choices no longer match; reload the conflicts.
-      if (msg.includes("changed since")) showConflicts(number);
-      else saveBtn.disabled = false;
+      return;
     }
-  });
+    openConflictResolver(view(), {
+      report,
+      mr,
+      toast: state.toast,
+      onBack: () => showDetail(number),
+      onAbort: () => {
+        state.toast("Merge aborted. Nothing was changed.");
+        showDetail(number);
+      },
+      onComplete: async (input) => {
+        try {
+          await ResolveHostMergeRequest(state.project.slug, number, input);
+        } catch (err) {
+          const msg = String(err);
+          state.toast(msg);
+          // If the branches moved, the choices no longer match; reload the conflicts.
+          if (msg.includes("changed since")) showConflicts(number);
+          throw err;
+        }
+        state.toast("Conflicts resolved. The merge request is ready to merge.");
+        showDetail(number);
+      },
+    });
+  } catch (err) {
+    const body = $("mr-conflict-body");
+    if (token !== conflictToken || !body) return;
+    body.className = "mrr-error";
+    body.textContent = String(err);
+  }
 }

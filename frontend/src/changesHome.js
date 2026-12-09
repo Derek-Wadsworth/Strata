@@ -23,6 +23,7 @@ import {
   ListSnapshotsSinceCommit,
   GetHostAccount,
 } from "../wailsjs/go/main/App.js";
+import { applyMergeLockToTopBar, isMergeInProgress } from "./conflictResolver.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -386,6 +387,7 @@ function renderTopBar() {
     text.textContent = state.sync.message || "Online";
   }
   sync.title = state.sync?.lastError || state.sync?.message || "Sync status";
+  applyMergeLockToTopBar();
 
   setNavBadge("changes", files().length);
   setNavBadge("branches", state.branches.length);
@@ -686,7 +688,7 @@ async function withBusy(fn) {
 }
 
 async function doFetch() {
-  if (!linked()) return;
+  if (!linked() || isMergeInProgress()) return;
   await withBusy(async () => {
     try {
       await GitFetchRemote(state.root);
@@ -699,7 +701,7 @@ async function doFetch() {
 }
 
 async function doPull() {
-  if (!linked()) return;
+  if (!linked() || isMergeInProgress()) return;
   await withBusy(async () => {
     try {
       const res = await GitPullRemote(state.root, "merge");
@@ -713,7 +715,7 @@ async function doPull() {
 }
 
 async function doPush() {
-  if (!linked()) return;
+  if (!linked() || isMergeInProgress()) return;
   await withBusy(async () => {
     try {
       const res = await GitPushRemote(state.root);
@@ -726,7 +728,7 @@ async function doPush() {
 }
 
 async function doSwitchBranch(name) {
-  if (!linked() || !name || name === state.status?.branch) return;
+  if (!linked() || isMergeInProgress() || !name || name === state.status?.branch) return;
   const dirty = state.status?.dirty || 0;
   if (dirty > 0) {
     const ok = window.confirm(
@@ -883,4 +885,5 @@ export function initChangesHome(opts = {}) {
   window.addEventListener("focus", () => {
     if (!$("app").classList.contains("hidden")) refreshChangesHome().catch(() => {});
   });
+  window.addEventListener("strata:merge-state", () => renderTopBar());
 }
