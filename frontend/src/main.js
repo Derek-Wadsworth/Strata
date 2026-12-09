@@ -31,7 +31,8 @@ import { openProjectMRs, closeProjectMRs } from "./mergeRequests.js";
 import { openProjectRuns } from "./workflowRuns.js";
 import { renderActivityFeed } from "./activity.js";
 import { initChangesHome, refreshChangesHome, setNavBadge } from "./changesHome.js";
-import { initMrsHome, refreshMrsHome } from "./mrsHome.js";
+import { initMrsHome, refreshMrsHome, openMrsHomeDetail } from "./mrsHome.js";
+import { initPipelinesHome, refreshPipelinesHome, openPipelineDetail, refreshPipelinesNavDot } from "./pipelinesHome.js";
 import { EventsOn } from "../wailsjs/runtime/runtime.js";
 import { laneOf, versionsOnBranch, versionVisibleOnBranch } from "./branches.js";
 import {
@@ -62,6 +63,7 @@ const statsPanelEl = $("stats-panel");
 const graphPanelEl = $("graph-panel");
 const changesHomeEl = $("changes-home");
 const mrsHomeEl = $("mrs-home");
+const pipelinesHomeEl = $("pipelines-home");
 const placeholderEl = $("placeholder-panel");
 const filesModeEl = $("files-mode");
 const widePanelsEl = $("wide-panels");
@@ -107,7 +109,7 @@ let fromVersion = null;
 let activeView = "diff"; // diff | content
 let diffMode = "side"; // inline | side (text)
 let imageDiffMode = "side"; // swipe | side | onion | diff
-let appMode = "changes"; // changes | mrs | files | stats | graph | team | placeholder
+let appMode = "changes"; // changes | mrs | pipelines | files | stats | graph | team | placeholder
 let activeNav = "changes";
 let showAllBranches = true;
 let searchQuery = "";
@@ -250,7 +252,7 @@ const NAV_ROUTES = {
   branches: "files",
   snapshots: "placeholder",
   mrs: "mrs",
-  pipelines: "team",
+  pipelines: "pipelines",
   activity: "team",
   members: "team",
   files: "files",
@@ -260,6 +262,7 @@ const NAV_ROUTES = {
 const DEFAULT_NAV = {
   changes: "changes",
   mrs: "mrs",
+  pipelines: "pipelines",
   files: "files",
   stats: "files",
   graph: "graph",
@@ -287,6 +290,7 @@ function setAppMode(mode, nav) {
   const wide = mode === "stats" || mode === "graph" || mode === "team";
   changesHomeEl.classList.toggle("hidden", mode !== "changes");
   mrsHomeEl.classList.toggle("hidden", mode !== "mrs");
+  pipelinesHomeEl.classList.toggle("hidden", mode !== "pipelines");
   placeholderEl.classList.toggle("hidden", mode !== "placeholder");
   filesModeEl.classList.toggle("hidden", mode !== "files");
   widePanelsEl.classList.toggle("hidden", !wide);
@@ -297,6 +301,7 @@ function setAppMode(mode, nav) {
   updateMainVisibility();
   if (mode === "changes") refreshChangesHome().catch(() => {});
   if (mode === "mrs") refreshMrsHome().catch(() => {});
+  if (mode === "pipelines") refreshPipelinesHome().catch(() => {});
   if (mode === "stats") loadDashboard();
   if (mode === "graph") loadGraph();
   if (mode === "team") refreshHostTeam();
@@ -1956,6 +1961,7 @@ async function refreshHostTeam() {
             closeProjectMRs();
             refreshHostTeam();
           },
+          onOpenPipeline: openPipelineFromMR,
         });
       });
     });
@@ -2175,6 +2181,39 @@ async function enterApp() {
   greet();
   await refreshFiles().catch((err) => showToast(String(err)));
   await refreshChangesHome({ account: true }).catch((err) => showToast(String(err)));
+  refreshPipelinesNavDot().catch(() => {});
+}
+
+function openMRFromPipeline(project, number) {
+  setAppMode("mrs");
+  openMrsHomeDetail(project, number);
+}
+
+function openPipelineFromMR({ project, commitSha, ref, runId, mrNumber }) {
+  setAppMode("pipelines");
+  openPipelineDetail({
+    project,
+    commitSha,
+    ref,
+    runId,
+    back: mrNumber ? { label: `Merge request !${mrNumber}`, fn: () => openMRFromPipeline(project, mrNumber) } : null,
+  });
+}
+
+/** `path:line` links in job logs open the tracked file whose path ends with path. */
+function openLogPath(path, line) {
+  const want = String(path).replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+  const hit = files.find((f) => {
+    const p = String(f.path).replace(/\\/g, "/").toLowerCase();
+    return p === want || p.endsWith(`/${want}`);
+  });
+  if (!hit) {
+    showToast(`${path}:${line} isn't a tracked file`);
+    return;
+  }
+  setAppMode("files");
+  selectFile(hit.path).catch((err) => showToast(String(err)));
+  if (line) showToast(`${baseName(hit.path)} · line ${line}`);
 }
 
 initChangesHome({
@@ -2186,7 +2225,9 @@ initChangesHome({
   },
 });
 
-initMrsHome({ toast: showToast });
+initMrsHome({ toast: showToast, onOpenPipeline: openPipelineFromMR });
+
+initPipelinesHome({ toast: showToast, onOpenMR: openMRFromPipeline, onOpenFile: openLogPath });
 
 initAuthLanding({
   toast: showToast,

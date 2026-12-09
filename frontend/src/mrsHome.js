@@ -23,6 +23,7 @@ const state = {
   pipelineByBranch: {}, // sourceBranch → { status, label }
   pollTimer: null,
   busy: false,
+  onOpenPipeline: null,
 };
 
 const TAB_STATE = {
@@ -331,7 +332,14 @@ function openRow(number) {
   openMRDetail(state.project, number, {
     toast: state.toast,
     onBack: () => refreshMrsHome(),
+    onOpenPipeline: state.onOpenPipeline,
   });
+}
+
+/** Open one MR's review from another screen (e.g. back from a pipeline). */
+export function openMrsHomeDetail(project, number) {
+  if (project?.slug) state.project = { ...state.project, ...project };
+  openRow(number);
 }
 
 function startNew() {
@@ -345,6 +353,7 @@ function startNew() {
     toast: state.toast,
     defaultSource,
     onBack: () => refreshMrsHome(),
+    onOpenPipeline: state.onOpenPipeline,
   });
 }
 
@@ -381,8 +390,9 @@ export async function refreshMrsHome() {
   startPoll();
 }
 
-export function initMrsHome({ toast } = {}) {
+export function initMrsHome({ toast, onOpenPipeline } = {}) {
   state.toast = toast || (() => {});
+  state.onOpenPipeline = onOpenPipeline || null;
   $("mrs-new-btn")?.addEventListener("click", startNew);
   $("mrs-filter")?.addEventListener("input", (e) => {
     state.filter = e.target.value || "";

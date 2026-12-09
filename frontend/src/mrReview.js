@@ -516,6 +516,7 @@ export async function openMRReview(container, opts) {
     toast: opts.toast || (() => {}),
     onBack: opts.onBack || (() => {}),
     onResolveConflicts: opts.onResolveConflicts || (() => {}),
+    onOpenPipeline: opts.onOpenPipeline || null,
     tab: "changes",
     mode,
     expanded: new Set([0]),
@@ -1056,6 +1057,7 @@ function pipelinesHTML() {
           <strong>Pipeline #${g.id}</strong>
           <span class="mrr-faint">${escapeHtml(shortSHA(g.sha))} · ${escapeHtml(g.event || "")} · ${escapeHtml(relTime(g.createdAt))}</span>
           <span class="mrr-pipe-status ${escapeHtml(g.status)}">${escapeHtml(statusLabel(g.status))}</span>
+          ${rv.onOpenPipeline ? `<button type="button" class="mrr-link" data-action="open-pipeline" data-pipeline="${g.id}">Open pipeline</button>` : ""}
         </div>
         <ul class="mrr-run-list">${g.runs.map(runRowHTML).join("")}</ul>
       </section>`
@@ -1234,8 +1236,24 @@ async function openRunLog(id, force = false) {
   if (alive() && rv.tab === "pipelines" && rv.openRun === id) renderMain();
 }
 
+function openPipeline(group, run) {
+  stopTimers();
+  rv.onOpenPipeline({
+    project: rv.project,
+    commitSha: group.sha,
+    ref: runRef(run?.ref) || rv.mr.sourceBranch,
+    runId: run?.id || 0,
+    mrNumber: rv.number,
+  });
+}
+
 function viewLogs() {
   const latest = pipelines()[0];
+  if (latest && rv.onOpenPipeline) {
+    const pick =
+      latest.latest.find((r) => r.status === "failed") || latest.latest.find((r) => r.status === "running") || latest.latest[0];
+    return openPipeline(latest, pick);
+  }
   rv.tab = "pipelines";
   renderBar();
   if (!latest) return renderMain();
@@ -1352,6 +1370,11 @@ function bindRoot(root) {
       case "view-logs":
         viewLogs();
         break;
+      case "open-pipeline": {
+        const group = pipelines().find((g) => g.id === Number(d.pipeline));
+        if (group && rv.onOpenPipeline) openPipeline(group, group.latest[0]);
+        break;
+      }
       case "open-run": {
         const id = Number(d.run);
         if (rv.openRun === id) {

@@ -94,6 +94,8 @@ const state = {
   toast: () => {},
   /** When true, detail/new "Back" returns to the caller (Screen 4) instead of the embedded list. */
   externalShell: false,
+  /** Opens Screen 7 for a pipeline; without it the review screen shows logs inline. */
+  onOpenPipeline: null,
 };
 
 function view() {
@@ -109,31 +111,34 @@ function setBody(html) {
  * Opens the merge request screens for a project. The caller hides the project list
  * and provides onBack, which should restore it.
  */
-export function openProjectMRs(project, { onBack, toast }) {
+export function openProjectMRs(project, { onBack, toast, onOpenPipeline }) {
   state.project = project;
   state.onBack = onBack;
   state.toast = toast || (() => {});
   state.externalShell = false;
+  state.onOpenPipeline = onOpenPipeline || null;
   view().classList.remove("hidden");
   return showList();
 }
 
 /** Open one MR's detail from Screen 4. Back returns via onBack. */
-export function openMRDetail(project, number, { onBack, toast } = {}) {
+export function openMRDetail(project, number, { onBack, toast, onOpenPipeline } = {}) {
   state.project = project;
   state.onBack = onBack || null;
   state.toast = toast || (() => {});
   state.externalShell = true;
+  state.onOpenPipeline = onOpenPipeline || null;
   view().classList.remove("hidden");
   return showDetail(number);
 }
 
 /** Open the create form from Screen 4. */
-export function openNewMR(project, { onBack, toast, defaultSource } = {}) {
+export function openNewMR(project, { onBack, toast, defaultSource, onOpenPipeline } = {}) {
   state.project = project;
   state.onBack = onBack || null;
   state.toast = toast || (() => {});
   state.externalShell = true;
+  state.onOpenPipeline = onOpenPipeline || null;
   view().classList.remove("hidden");
   return showNew(defaultSource || "");
 }
@@ -263,6 +268,7 @@ function showDetail(number) {
     toast: state.toast,
     onBack: () => leaveDetailOrList(),
     onResolveConflicts: () => showConflicts(number),
+    onOpenPipeline: state.onOpenPipeline,
   });
 }
 
